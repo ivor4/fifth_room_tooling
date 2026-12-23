@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=77.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fifth-room-tooling"
+version = "0.1.0"
+description = "Desktop tooling to load, validate, edit, and export Fifth Room game data tables."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.optional-dependencies]
+excel = [
+    "openpyxl>=3.1",
+]
+ui = [
+    "PySide6>=6.7",
+]
+dev = [
+    "mypy>=1.11",
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+fifth-room-tooling = "fifth_room_tooling.ui.app:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+packages = ["fifth_room_tooling"]
+
+[[tool.mypy.overrides]]
+module = ["openpyxl", "openpyxl.*", "PySide6", "PySide6.*"]
+ignore_missing_imports = true
+
