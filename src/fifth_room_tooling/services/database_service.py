@@ -14,6 +14,7 @@ from fifth_room_tooling.io.csv_exporter import (
     export_database_to_csv_dir,
     export_database_to_csv_dir_with_report,
 )
+from fifth_room_tooling.io.csv_reader import read_csv_directory
 from fifth_room_tooling.io.excel_reader import read_excel_workbook
 
 EDITABLE_TABLE_ATTRS: frozenset[str] = frozenset(
@@ -83,6 +84,22 @@ class LoadResult:
 def load_from_excel(path: Path, *, strict_parse: bool = False) -> LoadResult:
     """Load a GameDatabase from an .xlsx file and run referential validation."""
     read_result = read_excel_workbook(path, strict=strict_parse)
+    report = validate_game_database(read_result.database)
+    return LoadResult(
+        database=read_result.database,
+        parse_issues=read_result.parse_issues,
+        validation_report=report,
+    )
+
+
+def load_from_csv_dir(
+    directory: Path,
+    *,
+    strict_parse: bool = False,
+    encoding: str = "utf-8-sig",
+) -> LoadResult:
+    """Load a GameDatabase from a directory of exported .csv files and run validation."""
+    read_result = read_csv_directory(directory, strict=strict_parse, encoding=encoding)
     report = validate_game_database(read_result.database)
     return LoadResult(
         database=read_result.database,

@@ -15,11 +15,15 @@ from PySide6.QtGui import QBrush, QColor, QUndoStack
 from fifth_room_tooling.domain.models import GameDatabase
 from fifth_room_tooling.domain.types import ValidationIssue, ValidationSeverity
 from fifth_room_tooling.services.reference_service import (
+    ColumnReferenceRule,
     get_column_options,
+    get_column_rule,
     get_list_column_options,
     get_list_column_target_table,
-    is_cell_value_valid,
+    get_table_ids,
+    get_table_row_count,
     is_column_searchable,
+    is_value_valid_for_rule,
 )
 from fifth_room_tooling.ui.commands import EditCellCommand
 from fifth_room_tooling.ui.table_specs import ColumnSpec, TableSpec, get_table_rows
@@ -56,10 +60,26 @@ class DatabaseTableModel(QAbstractTableModel):
         self._rows: list[Any] = []
         self._undo_stack: QUndoStack | None = None
         self._theme_tokens: ThemeTokens = theme_tokens
+        self._col_rules: list[ColumnReferenceRule | None] = []
+        self._valid_id_sets: dict[str, frozenset[str]] = {}
+        self._target_table_lengths: dict[str, int] = {}
+        self._column_options_cache: dict[int, list[str] | None] = {}
+        self._list_options_cache: dict[int, list[str] | None] = {}
+        self._invalid_fg_brush = QBrush(QColor(theme_tokens.invalid_cell_fg))
+        self._invalid_bg_brush = QBrush(QColor(theme_tokens.invalid_cell_bg))
+        self._readonly_fg_brush = QBrush(QColor(theme_tokens.readonly_cell_fg))
+        self._readonly_bg_brush = QBrush(QColor(theme_tokens.readonly_cell_bg))
+
+    def _rebuild_brushes(self) -> None:
+        self._invalid_fg_brush = QBrush(QColor(self._theme_tokens.invalid_cell_fg))
+        self._invalid_bg_brush = QBrush(QColor(self._theme_tokens.invalid_cell_bg))
+        self._readonly_fg_brush = QBrush(QColor(self._theme_tokens.readonly_cell_fg))
+        self._readonly_bg_brush = QBrush(QColor(self._theme_tokens.readonly_cell_bg))
 
     def set_theme_tokens(self, tokens: ThemeTokens) -> None:
         """Update semantic cell colors when switching visual themes."""
         self._theme_tokens = tokens
+        self._rebuild_brushes()
         if self._rows and self._columns:
             top_left = self.index(0, 0)
             bottom_right = self.index(len(self._rows) - 1, len(self._columns) - 1)
@@ -95,17 +115,56 @@ class DatabaseTableModel(QAbstractTableModel):
             return self._rows[row_idx]
         return None
 
+    def invalidate_reference_cache(self, *, emit_signal: bool = True) -> None:
+        """Clear cached catalog option lists and FK validation sets for this table."""
+        self._valid_id_sets.clear()
+        self._target_table_lengths.clear()
+        self._column_options_cache.clear()
+        self._list_options_cache.clear()
+        if emit_signal and self._rows and self._columns:
+            top_left = self.index(0, 0)
+            bottom_right = self.index(len(self._rows) - 1, len(self._columns) - 1)
+            self.dataChanged.emit(
+                top_left,
+                bottom_right,
+                [
+                    Qt.ItemDataRole.BackgroundRole,
+                    Qt.ItemDataRole.ForegroundRole,
+                    Qt.ItemDataRole.ToolTipRole,
+                    CELL_INVALID_ROLE,
+                ],
+            )
+
+    def _get_valid_ids(self, target_table: str) -> frozenset[str]:
+        assert self._database is not None
+        current_len = get_table_row_count(self._database, target_table)
+        cached = self._valid_id_sets.get(target_table)
+        if cached is not None and self._target_table_lengths.get(target_table) == current_len:
+            return cached
+        refreshed = frozenset(get_table_ids(self._database, target_table))
+        self._valid_id_sets[target_table] = refreshed
+        self._target_table_lengths[target_table] = current_len
+        return refreshed
+
     def set_table(self, database: GameDatabase | None, spec: TableSpec | None) -> None:
         """Bind a new GameDatabase and TableSpec to this model."""
         self.beginResetModel()
         self._database = database
         self._spec = spec
+        self._valid_id_sets.clear()
+        self._target_table_lengths.clear()
+        self._column_options_cache.clear()
+        self._list_options_cache.clear()
         if database is not None and spec is not None:
             self._columns = spec.columns_factory(database)
             self._rows = get_table_rows(database, spec)
+            self._col_rules = [
+                get_column_rule(database, spec.key, col.header) for col in self._columns
+            ]
         else:
             self._columns = []
             self._rows = []
+            self._col_rules = []
         self.endResetModel()
 
     def refresh(self) -> None:
@@ -169,7 +228,20 @@ class DatabaseTableModel(QAbstractTableModel):
         if role == COLUMN_OPTIONS_ROLE:
             if self._spec is None or not (self._spec.editable and col.editable):
                 return None
-            return get_column_options(self._database, self._spec.key, col.header)
+            rule = self._col_rules[col_idx] if col_idx < len(self._col_rules) else None
+            if rule is not None and rule.target_table is not None:
+                # Revalidate target length so external inserts are reflected immediately
+                target_len = get_table_row_count(self._database, rule.target_table)
+                if self._target_table_lengths.get(rule.target_table) != target_len:
+                    self._column_options_cache.pop(col_idx, None)
+                    self._valid_id_sets.pop(rule.target_table, None)
+                    self._target_table_lengths[rule.target_table] = target_len
+            if col_idx not in self._column_options_cache:
+                self._column_options_cache[col_idx] = get_column_options(
+                    self._database, self._spec.key, col.header
+                )
+            cached_opts = self._column_options_cache[col_idx]
+            return list(cached_opts) if cached_opts is not None else None
         if role == COLUMN_SEARCHABLE_ROLE:
             if self._spec is None:
                 return False
@@ -177,11 +249,34 @@ class DatabaseTableModel(QAbstractTableModel):
         if role == COLUMN_LIST_OPTIONS_ROLE:
             if self._spec is None or not (self._spec.editable and col.editable):
                 return None
-            return get_list_column_options(self._database, self._spec.key, col.header)
+            rule = self._col_rules[col_idx] if col_idx < len(self._col_rules) else None
+            if rule is not None and rule.target_table is not None:
+                lookup_table = "EVENT_COMBIS" if rule.is_event_ref else rule.target_table
+                target_len = get_table_row_count(self._database, lookup_table)
+                if self._target_table_lengths.get(lookup_table) != target_len:
+                    self._list_options_cache.pop(col_idx, None)
+                    self._target_table_lengths[lookup_table] = target_len
+            if col_idx not in self._list_options_cache:
+                self._list_options_cache[col_idx] = get_list_column_options(
+                    self._database, self._spec.key, col.header
+                )
+            cached_list = self._list_options_cache[col_idx]
+            return list(cached_list) if cached_list is not None else None
         if role == COLUMN_LIST_TARGET_ROLE:
             if self._spec is None or not (self._spec.editable and col.editable):
                 return None
             return get_list_column_target_table(self._database, self._spec.key, col.header)
+
+        if role not in (
+            SORT_ROLE,
+            CELL_INVALID_ROLE,
+            Qt.ItemDataRole.DisplayRole,
+            Qt.ItemDataRole.EditRole,
+            Qt.ItemDataRole.ToolTipRole,
+            Qt.ItemDataRole.ForegroundRole,
+            Qt.ItemDataRole.BackgroundRole,
+        ):
+            return None
 
         raw_value = col.getter(self._database, row)
         if role == SORT_ROLE:
@@ -192,14 +287,19 @@ class DatabaseTableModel(QAbstractTableModel):
                     return raw_value.casefold()
             return raw_value.casefold()
 
-        is_invalid = self._spec is not None and not is_cell_value_valid(
-            self._database, self._spec.key, col.header, raw_value
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole):
+            return raw_value
+
+        rule = self._col_rules[col_idx] if col_idx < len(self._col_rules) else None
+        valid_ids = (
+            self._get_valid_ids(rule.target_table)
+            if (rule is not None and rule.target_table is not None)
+            else None
         )
+        is_invalid = not is_value_valid_for_rule(rule, valid_ids, raw_value)
 
         if role == CELL_INVALID_ROLE:
             return is_invalid
-        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole):
-            return raw_value
         if role == Qt.ItemDataRole.ToolTipRole:
             base_tip = col.tooltip or raw_value
             if is_invalid:
@@ -207,14 +307,14 @@ class DatabaseTableModel(QAbstractTableModel):
             return base_tip
         if role == Qt.ItemDataRole.ForegroundRole:
             if is_invalid:
-                return QBrush(QColor(self._theme_tokens.invalid_cell_fg))
+                return self._invalid_fg_brush
             if not col.editable:
-                return QBrush(QColor(self._theme_tokens.readonly_cell_fg))
+                return self._readonly_fg_brush
         if role == Qt.ItemDataRole.BackgroundRole:
             if is_invalid:
-                return QBrush(QColor(self._theme_tokens.invalid_cell_bg))
+                return self._invalid_bg_brush
             if not col.editable:
-                return QBrush(QColor(self._theme_tokens.readonly_cell_bg))
+                return self._readonly_bg_brush
         return None
 
     def setData(

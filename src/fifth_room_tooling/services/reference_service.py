@@ -194,6 +194,84 @@ _TABLE_KEY_TO_ATTR_AND_ID: dict[str, tuple[str, str]] = {
 
 _VARMAP_MODULE_RULE = _enum(VARMAP_MODULE_ACCESS_VALUES)
 
+_DERIVED_STRUCTURAL_DEPENDENTS: dict[str, frozenset[str]] = {
+    "EVENTS": frozenset({"EVENT_COMBIS", "VARMAP"}),
+    "MEMENTOS": frozenset({"MEMENTO_PARENTS", "VARMAP"}),
+    "MEMENTO_PARENTS": frozenset({"VARMAP"}),
+    "ITEMS": frozenset({"VARMAP"}),
+    "CHARACTER_TYPES": frozenset({"VARMAP"}),
+}
+
+
+def _build_reference_dependents_map() -> dict[str, frozenset[str]]:
+    deps: dict[str, set[str]] = {}
+    for (source_table, _col_header), rule in COLUMN_REFERENCE_RULES.items():
+        if rule.target_table is None:
+            continue
+        target = rule.target_table
+        deps.setdefault(target, set()).add(source_table)
+        if target == "EVENT_COMBIS":
+            deps.setdefault("EVENTS", set()).add(source_table)
+    for target, derived in _DERIVED_STRUCTURAL_DEPENDENTS.items():
+        deps.setdefault(target, set()).update(derived)
+    return {key: frozenset(values) for key, values in deps.items()}
+
+
+_DEPENDENTS_BY_TABLE: dict[str, frozenset[str]] = _build_reference_dependents_map()
+
+
+def get_derived_dependent_table_keys(source_table_key: str) -> frozenset[str]:
+    """Return tables whose rows or derived columns depend structurally on `source_table_key`."""
+    return _DERIVED_STRUCTURAL_DEPENDENTS.get(source_table_key, frozenset())
+
+
+def get_affected_table_keys(source_table_key: str) -> frozenset[str]:
+    """Return `source_table_key` plus all tables that reference or derive from it."""
+    return frozenset({source_table_key}) | _DEPENDENTS_BY_TABLE.get(source_table_key, frozenset())
+
+
+def get_table_row_count(db: GameDatabase, table_key: str) -> int:
+    """Return the current row count of `table_key` in O(1) without allocating lists."""
+    if table_key == "EVENT_COMBIS":
+        return len(db.events) * 2
+    mapping = _TABLE_KEY_TO_ATTR_AND_ID.get(table_key)
+    if mapping is None:
+        return 0
+    attr_name, _id_field = mapping
+    rows: Sequence[object] = getattr(db, attr_name)
+    return len(rows)
+
+
+def is_value_valid_for_rule(
+    rule: ColumnReferenceRule | None,
+    valid_ids: frozenset[str] | None,
+    raw_value: str,
+) -> bool:
+    """Fast O(1)/O(k) validation of a cell value using a precomputed `valid_ids` set."""
+    if rule is None:
+        return True
+
+    text = raw_value.strip()
+    if rule.enum_options is not None:
+        return text in rule.enum_options
+
+    if rule.target_table is None or valid_ids is None:
+        return True
+
+    if rule.is_list:
+        tokens = [tok.strip() for tok in text.split(rule.list_separator) if tok.strip()]
+        if not tokens:
+            return True
+        for tok in tokens:
+            lookup_id = EventRef.parse(tok).event_id if rule.is_event_ref else tok
+            if lookup_id not in valid_ids:
+                return False
+        return True
+
+    if not text:
+        return False
+    return text in valid_ids
+
 
 def get_column_rule(
     db: GameDatabase,

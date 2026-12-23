@@ -1,5 +1,6 @@
 """Main PySide6 desktop window for Fifth Room Tooling."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QSplitter,
+    QStackedWidget,
     QStatusBar,
     QTableView,
     QToolBar,
@@ -52,6 +54,8 @@ from fifth_room_tooling.services.navigation_service import (
 )
 from fifth_room_tooling.services.reference_service import (
     ReferenceTarget,
+    get_affected_table_keys,
+    get_derived_dependent_table_keys,
     get_row_id,
     resolve_cell_references,
 )
@@ -68,6 +72,7 @@ from fifth_room_tooling.ui.list_editor_dialog import ReferenceListEditorDialog
 from fifth_room_tooling.ui.models import (
     COLUMN_LIST_OPTIONS_ROLE,
     COLUMN_LIST_TARGET_ROLE,
+    COLUMN_OPTIONS_ROLE,
     SORT_ROLE,
     DatabaseTableModel,
     ValidationIssuesModel,
@@ -79,7 +84,22 @@ from fifth_room_tooling.ui.table_specs import (
     get_table_rows,
 )
 from fifth_room_tooling.ui.theme import ThemeName, ThemeTokens, apply_theme, get_theme_tokens
-from fifth_room_tooling.ui.workers import ExportCsvWorker, LoadWorkbookWorker
+from fifth_room_tooling.ui.workers import ExportCsvWorker, LoadCsvDirWorker, LoadWorkbookWorker
+
+
+@dataclass
+class _CachedTablePage:
+    """Cached Qt MVC bundle for a single table so navigating back avoids recreation."""
+
+    spec: TableSpec
+    model: DatabaseTableModel
+    proxy: QSortFilterProxyModel
+    view: QTableView
+    delegate: TypedComboBoxDelegate
+    filter_text: str = ""
+    dirty_structure: bool = False
+    dirty_references: bool = False
+    cache_version: int = 1
 
 
 class MainWindow(QMainWindow):
@@ -109,17 +129,20 @@ class MainWindow(QMainWindow):
         self._last_export_summary: CsvExportSummary | None = None
         self._theme_name: ThemeName = ThemeName.DARK
         self._theme_tokens: ThemeTokens = get_theme_tokens(self._theme_name)
+        self._table_pages: dict[str, _CachedTablePage] = {}
 
-        self._table_model = DatabaseTableModel(self, theme_tokens=self._theme_tokens)
-        self._table_model.set_undo_stack(self._undo_stack)
-        self._table_model.database_mutated.connect(self._on_database_mutated)
-        self._table_model.edit_error.connect(self._on_edit_error)
+        self._empty_table_model = DatabaseTableModel(self, theme_tokens=self._theme_tokens)
+        self._empty_table_model.set_undo_stack(self._undo_stack)
+        self._empty_table_model.edit_error.connect(self._on_edit_error)
 
-        self._proxy_model = QSortFilterProxyModel(self)
-        self._proxy_model.setSourceModel(self._table_model)
-        self._proxy_model.setSortRole(SORT_ROLE)
-        self._proxy_model.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        self._proxy_model.setFilterKeyColumn(-1)
+        self._empty_proxy_model = QSortFilterProxyModel(self)
+        self._empty_proxy_model.setSourceModel(self._empty_table_model)
+        self._empty_proxy_model.setSortRole(SORT_ROLE)
+        self._empty_proxy_model.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self._empty_proxy_model.setFilterKeyColumn(-1)
+
+        self._table_model: DatabaseTableModel = self._empty_table_model
+        self._proxy_model: QSortFilterProxyModel = self._empty_proxy_model
 
         self._issues_model = ValidationIssuesModel(self, theme_tokens=self._theme_tokens)
 
@@ -166,6 +189,22 @@ class MainWindow(QMainWindow):
         """Return the currently active UI visual theme."""
         return self._theme_name
 
+    def cached_table_keys(self) -> set[str]:
+        """Return the set of table keys currently cached as reusable Qt pages."""
+        return set(self._table_pages.keys())
+
+    def is_table_cache_dirty(self, table_key: str) -> bool:
+        """Return True if a cached table page is marked to renew its cache on next access."""
+        page = self._table_pages.get(table_key)
+        if page is None:
+            return False
+        return page.dirty_structure or page.dirty_references
+
+    def table_cache_version(self, table_key: str) -> int:
+        """Return the monotonic renewal version for a cached table page (0 if uncached)."""
+        page = self._table_pages.get(table_key)
+        return page.cache_version if page is not None else 0
+
     def set_theme(self, theme: ThemeName) -> None:
         """Apply a Fifth Room Studio visual theme to the app and update model colors."""
         self._theme_name = theme
@@ -175,7 +214,9 @@ class MainWindow(QMainWindow):
         else:
             self._theme_tokens = get_theme_tokens(theme)
 
-        self._table_model.set_theme_tokens(self._theme_tokens)
+        self._empty_table_model.set_theme_tokens(self._theme_tokens)
+        for page in self._table_pages.values():
+            page.model.set_theme_tokens(self._theme_tokens)
         self._issues_model.set_theme_tokens(self._theme_tokens)
         self._act_theme_dark.setChecked(theme is ThemeName.DARK)
         self._act_theme_light.setChecked(theme is ThemeName.LIGHT)
@@ -193,6 +234,13 @@ class MainWindow(QMainWindow):
         self._act_open = QAction("Abrir .xlsx...", self)
         self._act_open.setShortcut("Ctrl+O")
         self._act_open.triggered.connect(self._prompt_open_excel)
+
+        self._act_open_csv = QAction("Abrir carpeta CSV...", self)
+        self._act_open_csv.setShortcut("Ctrl+Shift+O")
+        self._act_open_csv.setToolTip(
+            "Importar todas las tablas desde una carpeta de archivos .csv (Ctrl+Shift+O)"
+        )
+        self._act_open_csv.triggered.connect(self._prompt_open_csv_dir)
 
         self._act_export = QAction("Exportar todos los CSV...", self)
         self._act_export.setShortcut("Ctrl+E")
@@ -254,6 +302,7 @@ class MainWindow(QMainWindow):
         menu_bar = self.menuBar()
         file_menu = menu_bar.addMenu("Archivo")
         file_menu.addAction(self._act_open)
+        file_menu.addAction(self._act_open_csv)
         file_menu.addAction(self._act_export)
         file_menu.addSeparator()
         file_menu.addAction(self._act_exit)
@@ -284,6 +333,7 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self._act_nav_forward)
         toolbar.addSeparator()
         toolbar.addAction(self._act_open)
+        toolbar.addAction(self._act_open_csv)
         toolbar.addAction(self._act_export)
         toolbar.addSeparator()
         toolbar.addAction(self._act_undo)
@@ -333,7 +383,9 @@ class MainWindow(QMainWindow):
         table_layout.setSpacing(8)
 
         header_row = QHBoxLayout()
-        self._table_title_label = QLabel("Abre un archivo .xlsx para comenzar.", self)
+        self._table_title_label = QLabel(
+            "Abre un archivo .xlsx o una carpeta CSV para comenzar.", self
+        )
         self._table_title_label.setObjectName("tableTitleLabel")
         self._table_info_label = QLabel("", self)
         self._table_info_label.setObjectName("tableInfoLabel")
@@ -342,26 +394,14 @@ class MainWindow(QMainWindow):
         header_row.addWidget(self._table_info_label)
         table_layout.addLayout(header_row)
 
-        self._table_view = QTableView(self)
-        self._table_view.setObjectName("mainTableView")
-        self._table_view.setModel(self._proxy_model)
-        self._table_delegate = TypedComboBoxDelegate(self._table_view)
-        self._table_view.setItemDelegate(self._table_delegate)
-        self._table_view.setAlternatingRowColors(True)
-        self._table_view.setSortingEnabled(True)
-        self._table_view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self._table_view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self._table_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self._table_view.customContextMenuRequested.connect(self._on_table_context_menu)
-        sel_model = self._table_view.selectionModel()
-        if sel_model is not None:
-            sel_model.currentRowChanged.connect(self._on_table_current_row_changed)
-        self._table_view.horizontalHeader().setStretchLastSection(True)
-        self._table_view.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.Interactive
+        self._table_stack = QStackedWidget(self)
+        self._empty_table_view, self._empty_table_delegate = self._configure_table_view(
+            self._empty_proxy_model
         )
-        self._table_view.verticalHeader().setDefaultSectionSize(28)
-        table_layout.addWidget(self._table_view)
+        self._table_stack.addWidget(self._empty_table_view)
+        self._table_view: QTableView = self._empty_table_view
+        self._table_delegate: TypedComboBoxDelegate = self._empty_table_delegate
+        table_layout.addWidget(self._table_stack)
         right_splitter.addWidget(table_container)
 
         # Bottom validation panel
@@ -402,6 +442,125 @@ class MainWindow(QMainWindow):
 
         outer_layout.addWidget(main_splitter)
         self.setCentralWidget(central_wrapper)
+
+    def _configure_table_view(
+        self,
+        proxy_model: QSortFilterProxyModel,
+    ) -> tuple[QTableView, TypedComboBoxDelegate]:
+        view = QTableView(self._table_stack)
+        view.setObjectName("mainTableView")
+        view.setModel(proxy_model)
+        delegate = TypedComboBoxDelegate(view)
+        view.setItemDelegate(delegate)
+        view.setAlternatingRowColors(True)
+        view.setSortingEnabled(True)
+        view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        view.customContextMenuRequested.connect(self._on_table_context_menu)
+        view.clicked.connect(lambda idx, v=view: self._on_table_cell_clicked(v, idx))
+        sel_model = view.selectionModel()
+        if sel_model is not None:
+            sel_model.currentRowChanged.connect(
+                lambda cur, prev, v=view: self._on_table_current_row_changed(v, cur, prev)
+            )
+        header = view.horizontalHeader()
+        header.setStretchLastSection(True)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setResizeContentsPrecision(100)
+        view.verticalHeader().setDefaultSectionSize(28)
+        return view, delegate
+
+    def _create_table_page(self, spec: TableSpec) -> _CachedTablePage:
+        assert self._database is not None
+        model = DatabaseTableModel(self, theme_tokens=self._theme_tokens)
+        model.set_undo_stack(self._undo_stack)
+        model.database_mutated.connect(lambda key=spec.key: self._on_database_mutated(key))
+        model.edit_error.connect(self._on_edit_error)
+        model.set_table(self._database, spec)
+
+        proxy = QSortFilterProxyModel(self)
+        proxy.setSourceModel(model)
+        proxy.setSortRole(SORT_ROLE)
+        proxy.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        proxy.setFilterKeyColumn(-1)
+
+        view, delegate = self._configure_table_view(proxy)
+        self._table_stack.addWidget(view)
+        view.resizeColumnsToContents()
+
+        return _CachedTablePage(
+            spec=spec,
+            model=model,
+            proxy=proxy,
+            view=view,
+            delegate=delegate,
+        )
+
+    def _clear_table_cache(self) -> None:
+        self._table_stack.setCurrentWidget(self._empty_table_view)
+        self._table_model = self._empty_table_model
+        self._proxy_model = self._empty_proxy_model
+        self._table_view = self._empty_table_view
+        self._table_delegate = self._empty_table_delegate
+
+        for page in self._table_pages.values():
+            self._table_stack.removeWidget(page.view)
+            page.view.deleteLater()
+            page.proxy.deleteLater()
+            page.model.deleteLater()
+        self._table_pages.clear()
+
+    def _on_table_cell_clicked(self, view: QTableView, proxy_idx: QModelIndex) -> None:
+        if (
+            view is not self._table_view
+            or self._database is None
+            or not proxy_idx.isValid()
+            or QApplication.keyboardModifiers() != Qt.KeyboardModifier.NoModifier
+        ):
+            return
+        if not (proxy_idx.flags() & Qt.ItemFlag.ItemIsEditable):
+            return
+        options = proxy_idx.data(COLUMN_OPTIONS_ROLE)
+        if isinstance(options, list):
+            view.edit(proxy_idx)
+
+    def invalidate_affected_table_caches(
+        self,
+        source_table_key: str,
+        *,
+        structural: bool = False,
+    ) -> set[str]:
+        """Renew or mark dirty cached Qt views affected by a mutation in `source_table_key`."""
+        affected = get_affected_table_keys(source_table_key)
+        derived_struct = get_derived_dependent_table_keys(source_table_key)
+        current_key = self._current_spec.key if self._current_spec is not None else None
+        renewed_or_marked: set[str] = set()
+
+        for table_key in affected:
+            page = self._table_pages.get(table_key)
+            if page is None:
+                continue
+            needs_structural = (
+                (table_key == source_table_key and structural) or table_key in derived_struct
+            )
+            if table_key == current_key:
+                if needs_structural:
+                    page.model.refresh()
+                else:
+                    page.model.invalidate_reference_cache(emit_signal=True)
+                page.dirty_structure = False
+                page.dirty_references = False
+                page.cache_version += 1
+            else:
+                page.model.invalidate_reference_cache(emit_signal=False)
+                if needs_structural:
+                    page.dirty_structure = True
+                else:
+                    page.dirty_references = True
+            renewed_or_marked.add(table_key)
+
+        return renewed_or_marked
 
     def _build_status_bar(self) -> None:
         status_bar = QStatusBar(self)
@@ -446,6 +605,7 @@ class MainWindow(QMainWindow):
         self._progress_bar.setVisible(busy)
         self.statusBar().showMessage(message)
         self._act_open.setEnabled(not busy)
+        self._act_open_csv.setEnabled(not busy)
         self._act_export.setEnabled((not busy) and self._database is not None)
         self._act_validate.setEnabled((not busy) and self._database is not None)
         editable_now = (
@@ -465,6 +625,7 @@ class MainWindow(QMainWindow):
         has_db = self._database is not None
         editable = has_db and self._current_spec is not None and self._current_spec.editable
         self._act_open.setEnabled(not busy)
+        self._act_open_csv.setEnabled(not busy)
         self._act_export.setEnabled((not busy) and has_db)
         self._act_validate.setEnabled((not busy) and has_db)
         self._act_add_row.setEnabled((not busy) and editable)
@@ -495,37 +656,73 @@ class MainWindow(QMainWindow):
         else:
             self._act_nav_forward.setToolTip("Adelante (Alt+Right)")
 
+    def _dialog_start_dir(self) -> str:
+        if self._current_file is None:
+            return str(self._config.samples_dir)
+        if self._current_file.is_dir():
+            return str(self._current_file)
+        return str(self._current_file.parent)
+
     def _prompt_open_excel(self) -> None:
-        start_dir = (
-            str(self._current_file.parent)
-            if self._current_file is not None
-            else str(self._config.samples_dir)
-        )
         selected, _ = QFileDialog.getOpenFileName(
             self,
             "Abrir libro Excel de Fifth Room",
-            start_dir,
+            self._dialog_start_dir(),
             "Excel Workbooks (*.xlsx);;Todos los archivos (*)",
         )
         if selected:
             self.open_excel_file(Path(selected))
 
+    def _prompt_open_csv_dir(self) -> None:
+        selected = QFileDialog.getExistingDirectory(
+            self,
+            "Seleccionar carpeta con archivos CSV de Fifth Room",
+            self._dialog_start_dir(),
+        )
+        if selected:
+            self.open_csv_directory(Path(selected))
+
     def open_excel_file(self, path: Path) -> None:
         """Start loading an .xlsx file asynchronously in QThreadPool."""
         worker = LoadWorkbookWorker(path)
         self._active_workers.add(worker)
-        worker.signals.finished.connect(lambda result: self._on_load_finished(worker, path, result))
-        worker.signals.failed.connect(lambda err: self._on_load_failed(worker, path, err))
+        worker.signals.finished.connect(
+            lambda result: self._on_load_finished(worker, path, result, source_kind="Excel")
+        )
+        worker.signals.failed.connect(
+            lambda err: self._on_load_failed(worker, path, err, source_kind="Excel")
+        )
         self._set_busy(True, f"Cargando '{path.name}' en segundo plano...")
         self._thread_pool.start(worker)
 
-    def _on_load_finished(self, worker: object, path: Path, result: object) -> None:
+    def open_csv_directory(self, directory: Path) -> None:
+        """Start loading a directory of exported UPPERCASE .csv files asynchronously."""
+        worker = LoadCsvDirWorker(directory)
+        self._active_workers.add(worker)
+        worker.signals.finished.connect(
+            lambda result: self._on_load_finished(worker, directory, result, source_kind="CSV")
+        )
+        worker.signals.failed.connect(
+            lambda err: self._on_load_failed(worker, directory, err, source_kind="CSV")
+        )
+        self._set_busy(True, f"Importando CSVs desde '{directory.name}' en segundo plano...")
+        self._thread_pool.start(worker)
+
+    def _on_load_finished(
+        self,
+        worker: object,
+        path: Path,
+        result: object,
+        *,
+        source_kind: str = "Excel",
+    ) -> None:
         self._active_workers.discard(worker)
         if not isinstance(result, LoadResult):
             self._set_busy(False, "Error interno al recibir resultado de carga.")
             return
 
         previous_file = self._current_file
+        self._clear_table_cache()
         self._database = result.database
         self._current_file = path
         self._parse_issues = list(result.parse_issues)
@@ -535,7 +732,8 @@ class MainWindow(QMainWindow):
         )
         if not reloading_same_file:
             self._nav_history.clear()
-        self.setWindowTitle(f"{self._config.app_name} — {path.name}")
+        title_suffix = f"{path.name} (CSV)" if source_kind == "CSV" else path.name
+        self.setWindowTitle(f"{self._config.app_name} — {title_suffix}")
 
         self._refresh_sidebar_counts()
         self._apply_issues(result.all_issues)
@@ -549,18 +747,25 @@ class MainWindow(QMainWindow):
         warn_count = len(result.warnings)
         self._set_busy(
             False,
-            f"Cargado '{path.name}': {err_count} error(es), {warn_count} advertencia(s).",
+            f"Cargado '{title_suffix}': {err_count} error(es), {warn_count} advertencia(s).",
         )
 
-    def _on_load_failed(self, worker: object, path: Path, error_message: str) -> None:
+    def _on_load_failed(
+        self,
+        worker: object,
+        path: Path,
+        error_message: str,
+        *,
+        source_kind: str = "Excel",
+    ) -> None:
         self._active_workers.discard(worker)
         self._set_busy(False, f"Error al cargar '{path.name}': {error_message}")
-        QMessageBox.critical(self, "Error al importar Excel", error_message)
+        QMessageBox.critical(self, f"Error al importar {source_kind}", error_message)
 
     def _prompt_export_csv(self) -> None:
         if self._database is None:
             return
-        start_dir = str(self._current_file.parent) if self._current_file is not None else ""
+        start_dir = self._dialog_start_dir() if self._current_file is not None else ""
         selected = QFileDialog.getExistingDirectory(
             self,
             "Seleccionar carpeta destino para exportar todos los CSV",
@@ -646,7 +851,7 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, "Error al exportar CSV", error_message)
 
     def select_table(self, table_key: str, *, record_history: bool = True) -> None:
-        """Select a table by its uppercase key (e.g. 'ITEMS', 'PHRASES')."""
+        """Select a table by its uppercase key (e.g. 'ITEMS', 'PHRASES'), using Qt cache."""
         spec = TABLE_SPECS_BY_KEY.get(table_key)
         if spec is None:
             return
@@ -658,9 +863,40 @@ class MainWindow(QMainWindow):
         was_replaying = self._replaying_history
         self._replaying_history = True
         try:
-            self._table_model.set_table(self._database, spec)
-            self._proxy_model.setFilterFixedString(self._search_input.text())
-            self._table_view.resizeColumnsToContents()
+            if self._database is None:
+                self._table_stack.setCurrentWidget(self._empty_table_view)
+                self._table_model = self._empty_table_model
+                self._proxy_model = self._empty_proxy_model
+                self._table_view = self._empty_table_view
+                self._table_delegate = self._empty_table_delegate
+            else:
+                page = self._table_pages.get(table_key)
+                if page is None:
+                    page = self._create_table_page(spec)
+                    self._table_pages[table_key] = page
+                else:
+                    if len(get_table_rows(self._database, spec)) != page.model.rowCount():
+                        page.dirty_structure = True
+                    if page.dirty_structure:
+                        page.model.refresh()
+                        page.dirty_structure = False
+                        page.dirty_references = False
+                        page.cache_version += 1
+                    elif page.dirty_references:
+                        page.model.invalidate_reference_cache(emit_signal=True)
+                        page.dirty_references = False
+                        page.cache_version += 1
+
+                self._table_model = page.model
+                self._proxy_model = page.proxy
+                self._table_view = page.view
+                self._table_delegate = page.delegate
+                self._table_stack.setCurrentWidget(page.view)
+
+                current_filter = self._search_input.text()
+                if page.filter_text != current_filter:
+                    page.proxy.setFilterFixedString(current_filter)
+                    page.filter_text = current_filter
         finally:
             self._replaying_history = was_replaying
 
@@ -672,11 +908,13 @@ class MainWindow(QMainWindow):
 
     def _on_table_current_row_changed(
         self,
+        view: QTableView,
         current: QModelIndex,
         _previous: QModelIndex,
     ) -> None:
         if (
-            self._replaying_history
+            view is not self._table_view
+            or self._replaying_history
             or self._database is None
             or self._current_spec is None
             or not current.isValid()
@@ -755,11 +993,17 @@ class MainWindow(QMainWindow):
 
     def _on_filter_text_changed(self, text: str) -> None:
         self._proxy_model.setFilterFixedString(text)
+        if self._current_spec is not None:
+            page = self._table_pages.get(self._current_spec.key)
+            if page is not None:
+                page.filter_text = text
         self._update_table_header()
 
     def _update_table_header(self) -> None:
         if self._database is None or self._current_spec is None:
-            self._table_title_label.setText("Abre un archivo .xlsx para comenzar.")
+            self._table_title_label.setText(
+                "Abre un archivo .xlsx o una carpeta CSV para comenzar."
+            )
             self._table_info_label.setText("")
             return
 
@@ -800,7 +1044,14 @@ class MainWindow(QMainWindow):
             self._validation_summary_label.setProperty("state", "warning")
         self._refresh_widget_style(self._validation_summary_label)
 
-    def _on_database_mutated(self) -> None:
+    def _on_database_mutated(self, table_key: str | None = None) -> None:
+        effective_key = (
+            table_key
+            if table_key is not None
+            else (self._current_spec.key if self._current_spec is not None else None)
+        )
+        if effective_key is not None:
+            self.invalidate_affected_table_caches(effective_key, structural=False)
         self._refresh_sidebar_counts()
         self._update_table_header()
         self.revalidate()
@@ -849,10 +1100,9 @@ class MainWindow(QMainWindow):
             self._table_view.scrollTo(first_proxy)
 
     def _on_rows_command_applied(self, table_key: str, highlight_rows: list[int]) -> None:
+        self.invalidate_affected_table_caches(table_key, structural=True)
         if self._current_spec is None or self._current_spec.key != table_key:
             self.select_table(table_key)
-        else:
-            self._table_model.refresh()
         self._refresh_sidebar_counts()
         self._update_table_header()
         self.revalidate()

@@ -37,3 +37,33 @@ class TableParseError(ExcelImportError):
 
 class CsvExportError(Exception):
     """Raised when exporting tables to CSV files fails."""
+
+
+class CsvImportError(Exception):
+    """Base error raised when a directory of .csv files cannot be imported."""
+
+
+class MissingCsvFilesError(CsvImportError):
+    """Raised when one or more required exported .csv files are missing."""
+
+    def __init__(self, missing_files: Sequence[str]) -> None:
+        self.missing_files: tuple[str, ...] = tuple(missing_files)
+        joined = ", ".join(self.missing_files)
+        super().__init__(f"Missing required CSV file(s) in directory: {joined}")
+
+
+class CsvTableParseError(CsvImportError):
+    """Raised when a CSV file is unreadable, lacks required headers, or fails strict parsing."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        table: str | None = None,
+        filename: str | None = None,
+        issues: Sequence[ValidationIssue] = (),
+    ) -> None:
+        self.table: str | None = table
+        self.filename: str | None = filename
+        self.issues: tuple[ValidationIssue, ...] = tuple(issues)
+        super().__init__(message)

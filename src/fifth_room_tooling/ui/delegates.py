@@ -12,6 +12,7 @@ from PySide6.QtCore import (
     QSortFilterProxyModel,
     QStringListModel,
     Qt,
+    QTimer,
     Signal,
 )
 from PySide6.QtGui import QBrush, QColor, QMouseEvent
@@ -75,6 +76,8 @@ class PartialSearchProxyModel(QSortFilterProxyModel):
 class SearchableComboBox(QComboBox):
     """Editable QComboBox with live partial-substring autocomplete (not prefix-only)."""
 
+    option_committed = Signal(QWidget)
+
     def __init__(
         self,
         options: Sequence[str],
@@ -106,10 +109,15 @@ class SearchableComboBox(QComboBox):
         self._completer.activated.connect(self._on_completion_activated)
         self.setCompleter(self._completer)
 
+        self._popup_timer = QTimer(self)
+        self._popup_timer.setSingleShot(True)
+        self._popup_timer.timeout.connect(self._on_popup_timer_timeout)
+
         line_edit = self.lineEdit()
         if line_edit is not None:
             line_edit.setPlaceholderText("Buscar parcialmente...")
             line_edit.textEdited.connect(self._on_text_edited)
+            line_edit.installEventFilter(self)
 
     def apply_search_query(self, query: str) -> None:
         """Filter the suggestion popup using partial substring matching."""
@@ -127,8 +135,10 @@ class SearchableComboBox(QComboBox):
             for row in range(self._filter_proxy.rowCount())
         ]
 
-    def _on_text_edited(self, text: str) -> None:
-        self.apply_search_query(text)
+    def show_searchable_popup(self, *, reset_filter: bool = False) -> None:
+        """Open the searchable completer popup immediately without requiring typing."""
+        if reset_filter:
+            self.apply_search_query("")
         popup = self._completer.popup()
         if popup is not None:
             popup.setMinimumWidth(max(self.width(), 340))
@@ -137,12 +147,60 @@ class SearchableComboBox(QComboBox):
         elif popup is not None:
             popup.hide()
 
+    def schedule_searchable_popup(self) -> None:
+        """Schedule opening the searchable dropdown on the next event-loop tick."""
+        self._popup_timer.start(0)
+
+    def showPopup(self) -> None:
+        """Open the unified searchable popup instead of an unsearchable native list."""
+        self.show_searchable_popup(reset_filter=True)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        line_edit = self.lineEdit()
+        if (
+            watched is line_edit
+            and event.type() == QEvent.Type.MouseButtonPress
+            and isinstance(event, QMouseEvent)
+            and event.button() == Qt.MouseButton.LeftButton
+        ):
+            popup = self._completer.popup()
+            if popup is None or not popup.isVisible():
+                self.schedule_searchable_popup()
+        return super().eventFilter(watched, event)
+
+    def _on_popup_timer_timeout(self) -> None:
+        if self.isVisible():
+            self.show_searchable_popup(reset_filter=False)
+
+    def _on_text_edited(self, text: str) -> None:
+        self.apply_search_query(text)
+        self.show_searchable_popup(reset_filter=False)
+
     def _on_completion_activated(self, value: str) -> None:
         matched = self.findData(value, Qt.ItemDataRole.UserRole)
         if matched >= 0:
             self.setCurrentIndex(matched)
         else:
             self.setEditText(value)
+        self.option_committed.emit(self)
+
+
+class _StrictEnumComboBox(QComboBox):
+    """Non-editable QComboBox that can open its dropdown automatically on single click."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._popup_timer = QTimer(self)
+        self._popup_timer.setSingleShot(True)
+        self._popup_timer.timeout.connect(self._on_popup_timer_timeout)
+
+    def schedule_popup(self) -> None:
+        """Schedule opening the dropdown popup on the next event-loop tick."""
+        self._popup_timer.start(0)
+
+    def _on_popup_timer_timeout(self) -> None:
+        if self.isVisible():
+            self.showPopup()
 
 
 class ReferenceListCellEditor(QWidget):
@@ -268,9 +326,15 @@ class TypedComboBoxDelegate(QStyledItemDelegate):
         searchable = bool(index.data(COLUMN_SEARCHABLE_ROLE))
 
         if searchable:
-            return SearchableComboBox(options, current_value=current_val, parent=parent)
+            searchable_combo = SearchableComboBox(
+                options,
+                current_value=current_val,
+                parent=parent,
+            )
+            searchable_combo.option_committed.connect(self._on_editor_committed)
+            return searchable_combo
 
-        combo = QComboBox(parent)
+        combo = _StrictEnumComboBox(parent)
         combo.setMaxVisibleItems(20)
         if current_val and current_val not in options:
             combo.addItem(f"{current_val} [Inválido]", current_val)
@@ -278,9 +342,13 @@ class TypedComboBoxDelegate(QStyledItemDelegate):
         for opt in options:
             combo.addItem(opt, opt)
         combo.setEditable(False)
+        combo.activated.connect(lambda _idx, ed=combo: self._on_editor_committed(ed))
         return combo
 
     def _on_list_editor_committed(self, editor: QWidget) -> None:
+        self._on_editor_committed(editor)
+
+    def _on_editor_committed(self, editor: QWidget) -> None:
         self.commitData.emit(editor)
         self.closeEditor.emit(editor, QStyledItemDelegate.EndEditHint.NoHint)
 
@@ -305,6 +373,9 @@ class TypedComboBoxDelegate(QStyledItemDelegate):
             line_edit = editor.lineEdit()
             if line_edit is not None:
                 line_edit.selectAll()
+            editor.schedule_searchable_popup()
+        elif isinstance(editor, _StrictEnumComboBox):
+            editor.schedule_popup()
 
     def setModelData(
         self,
