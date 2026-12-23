@@ -6,6 +6,7 @@ from pathlib import Path
 from fifth_room_tooling.domain.models import Event, Phrase
 from fifth_room_tooling.io.csv_exporter import CSV_TABLE_FILENAMES
 from fifth_room_tooling.services.database_service import (
+    export_all_to_csv_dir,
     export_to_csv_dir,
     insert_row,
     load_from_excel,
@@ -104,3 +105,34 @@ def test_modify_and_export_updates_derived_csv_tables(
     assert phrases_rows[-1][1] == "PHRASE_DIALOG_LAST"
     assert phrases_rows[-2][1] == "PHRASE_SECRET"
     assert phrases_rows[-2][8] == "¡Secreto% sin duda!"
+
+
+def test_batch_export_summary_and_progress_callback(
+    sample_workbook_path: Path,
+    tmp_path: Path,
+) -> None:
+    db = load_from_excel(sample_workbook_path).database
+    out_dir = tmp_path / "batch_report"
+    progress_events: list[tuple[int, int, str]] = []
+
+    summary = export_all_to_csv_dir(
+        db,
+        out_dir,
+        on_progress=lambda cur, total, tbl: progress_events.append((cur, total, tbl)),
+    )
+
+    assert not summary.has_errors
+    assert summary.files_written_count == len(CSV_TABLE_FILENAMES)
+    assert len(progress_events) == len(CSV_TABLE_FILENAMES)
+    assert progress_events[0][0] == 1
+    assert progress_events[-1][0] == len(CSV_TABLE_FILENAMES)
+    assert summary.row_counts["ITEMS"] == len(db.items)
+    assert summary.row_counts["EVENT_COMBIS"] == len(db.get_event_combinations())
+    assert summary.total_rows == sum(summary.row_counts.values())
+    assert summary.total_rows > 0
+
+    for filename in CSV_TABLE_FILENAMES:
+        csv_file = out_dir / filename
+        assert csv_file.exists()
+        raw = csv_file.read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf"), "CSV must be UTF-8 without BOM"

@@ -19,6 +19,13 @@ DEFAULT_MODULE_NAMES: tuple[str, ...] = (
     "GameEventMaster",
 )
 
+VARMAP_MODULE_ACCESS_VALUES: tuple[str, ...] = ("-", "R", "W", "R E", "W E")
+
+
+def is_valid_varmap_access(value: str) -> bool:
+    """Return True if a VARMAP module permission value belongs to the allowed enum."""
+    return value.strip() in VARMAP_MODULE_ACCESS_VALUES
+
 
 class NullableBool(StrEnum):
     """Three-state boolean used by Action option fields (TRUE, FALSE, NONE)."""

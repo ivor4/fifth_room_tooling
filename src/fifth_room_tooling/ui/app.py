@@ -8,15 +8,22 @@ from PySide6.QtWidgets import QApplication
 
 from fifth_room_tooling.config import get_default_config
 from fifth_room_tooling.ui.main_window import MainWindow
+from fifth_room_tooling.ui.theme import ThemeName, apply_theme
 
 
-def create_application(argv: Sequence[str] | None = None) -> QApplication:
-    """Return an existing QApplication or create a new one."""
+def create_application(
+    argv: Sequence[str] | None = None,
+    *,
+    theme: ThemeName = ThemeName.DARK,
+) -> QApplication:
+    """Return an existing QApplication or create a new one with the studio theme applied."""
     existing = QApplication.instance()
     if isinstance(existing, QApplication):
         return existing
     args = list(argv) if argv is not None else list(sys.argv)
-    return QApplication(args)
+    app = QApplication(args)
+    apply_theme(app, theme)
+    return app
 
 
 def main(argv: Sequence[str] | None = None) -> int:

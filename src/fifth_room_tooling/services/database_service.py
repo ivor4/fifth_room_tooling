@@ -1,5 +1,7 @@
 """Application use cases orchestrating loading, validation, editing, and CSV export."""
 
+from collections.abc import Callable, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -7,7 +9,11 @@ from typing import Any
 from fifth_room_tooling.domain.models import GameDatabase
 from fifth_room_tooling.domain.types import ValidationIssue, ValidationSeverity
 from fifth_room_tooling.domain.validation import ValidationReport, validate_game_database
-from fifth_room_tooling.io.csv_exporter import export_database_to_csv_dir
+from fifth_room_tooling.io.csv_exporter import (
+    CsvExportSummary,
+    export_database_to_csv_dir,
+    export_database_to_csv_dir_with_report,
+)
 from fifth_room_tooling.io.excel_reader import read_excel_workbook
 
 EDITABLE_TABLE_ATTRS: frozenset[str] = frozenset(
@@ -106,6 +112,26 @@ def export_to_csv_dir(
     )
 
 
+def export_all_to_csv_dir(
+    db: GameDatabase,
+    output_dir: Path,
+    *,
+    recalculate: bool = True,
+    encoding: str = "utf-8",
+    on_progress: Callable[[int, int, str], None] | None = None,
+    continue_on_error: bool = True,
+) -> CsvExportSummary:
+    """Batch-export all tables as UPPERCASE .csv files with progress callbacks and summary."""
+    return export_database_to_csv_dir_with_report(
+        db,
+        output_dir,
+        recalculate=recalculate,
+        encoding=encoding,
+        on_progress=on_progress,
+        continue_on_error=continue_on_error,
+    )
+
+
 def _get_table_rows(db: GameDatabase, table_attr: str) -> list[Any]:
     if table_attr not in EDITABLE_TABLE_ATTRS:
         raise ValueError(f"Unknown editable table attribute: {table_attr!r}")
@@ -199,5 +225,71 @@ def delete_row(
     if position < 0 or position >= len(rows):
         raise IndexError(f"Row position {position} out of range for table '{table_attr}'.")
     del rows[position]
+    db.recalculate_derived_values()
+    return validate_game_database(db)
+
+
+def compute_insert_position(
+    db: GameDatabase,
+    table_attr: str,
+    preferred_position: int | None = None,
+    *,
+    before_last_sentinel: bool = True,
+) -> int:
+    """Compute a safe insertion index, keeping any trailing *_LAST sentinel at the end."""
+    rows = _get_table_rows(db, table_attr)
+    max_pos = len(rows)
+    if before_last_sentinel and rows and _is_last_sentinel(table_attr, rows[-1]):
+        max_pos = len(rows) - 1
+    if preferred_position is None:
+        return max_pos
+    return max(0, min(preferred_position, max_pos))
+
+
+def insert_rows_at(
+    db: GameDatabase,
+    table_attr: str,
+    position: int,
+    new_rows: Sequence[Any],
+) -> ValidationReport:
+    """Atomically insert `new_rows` starting at `position`, recalculate, and revalidate."""
+    rows = _get_table_rows(db, table_attr)
+    if position < 0 or position > len(rows):
+        raise IndexError(f"Insert position {position} out of range for table '{table_attr}'.")
+    for offset, row in enumerate(new_rows):
+        rows.insert(position + offset, deepcopy(row))
+    db.recalculate_derived_values()
+    return validate_game_database(db)
+
+
+def delete_rows_at(
+    db: GameDatabase,
+    table_attr: str,
+    positions: Sequence[int],
+) -> tuple[list[tuple[int, Any]], ValidationReport]:
+    """Atomically delete rows at `positions`, returning removed (index, row) pairs."""
+    rows = _get_table_rows(db, table_attr)
+    unique_positions = sorted(set(positions))
+    for pos in unique_positions:
+        if pos < 0 or pos >= len(rows):
+            raise IndexError(f"Row position {pos} out of range for table '{table_attr}'.")
+
+    removed: list[tuple[int, Any]] = [(pos, deepcopy(rows[pos])) for pos in unique_positions]
+    for pos in reversed(unique_positions):
+        del rows[pos]
+    db.recalculate_derived_values()
+    return removed, validate_game_database(db)
+
+
+def restore_deleted_rows(
+    db: GameDatabase,
+    table_attr: str,
+    removed_rows: Sequence[tuple[int, Any]],
+) -> ValidationReport:
+    """Re-insert previously deleted (index, row) pairs at their original positions."""
+    rows = _get_table_rows(db, table_attr)
+    for pos, row in sorted(removed_rows, key=lambda item: item[0]):
+        clamped = max(0, min(pos, len(rows)))
+        rows.insert(clamped, deepcopy(row))
     db.recalculate_derived_values()
     return validate_game_database(db)

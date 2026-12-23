@@ -58,18 +58,25 @@ def test_main_window_loads_sample_edits_validates_and_exports_csv(
 
         window.select_table("EVENT_COMBIS")
         assert window.table_model.rowCount() == 6
-        assert not (window.table_model.flags(window.table_model.index(0, 1)) & Qt.ItemFlag.ItemIsEditable)
+        event_combi_flags = window.table_model.flags(window.table_model.index(0, 1))
+        assert not (event_combi_flags & Qt.ItemFlag.ItemIsEditable)
 
-        # Edit a cell in ITEMS with a broken reference -> validation panel surfaces error
+        # Typed combobox columns reject out-of-catalog edits via setData
         window.select_table("ITEMS")
         default_sprite_idx = window.table_model.index(2, 5)
-        assert window.table_model.setData(default_sprite_idx, "SPRITE_MISSING_TEST")
+        assert not window.table_model.setData(default_sprite_idx, "SPRITE_MISSING_TEST")
+        assert window.issues_model.rowCount() == 0
+
+        # Legacy broken reference already in the database is preserved and surfaced in validation
+        window.database.items[2].default_sprite_id = "SPRITE_MISSING_TEST"
+        window.table_model.refresh()
+        window.revalidate()
         assert window.issues_model.rowCount() >= 1
         first_issue = window.issues_model.issue_at(0)
         assert first_issue is not None
         assert first_issue.code == "BROKEN_REFERENCE"
 
-        # Restore valid sprite reference -> validation clears
+        # Restore valid sprite reference via model edit -> validation clears
         assert window.table_model.setData(default_sprite_idx, "SPRITE_BOX_CLOSED")
         assert window.issues_model.rowCount() == 0
 
@@ -80,9 +87,18 @@ def test_main_window_loads_sample_edits_validates_and_exports_csv(
         assert window.database.items[-2].item_id == "ITEM_NEW"
 
         # Export all 30 UPPERCASE CSVs asynchronously via QThreadPool
+        assert window._act_export.text() == "Exportar todos los CSV..."
         out_dir = tmp_path / "ui_csv_export"
         window.export_csv_directory(out_dir)
-        _wait_until(qt_app, lambda: not window._active_workers and (out_dir / "ITEMS.csv").exists())
+        _wait_until(
+            qt_app,
+            lambda: not window._active_workers and window.last_export_summary is not None,
+        )
+
+        assert window.last_export_summary is not None
+        assert not window.last_export_summary.has_errors
+        assert window.last_export_summary.files_written_count == len(CSV_TABLE_FILENAMES)
+        assert window.last_export_summary.total_rows > 0
 
         for filename in CSV_TABLE_FILENAMES:
             assert (out_dir / filename).exists(), f"Missing exported file {filename}"

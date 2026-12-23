@@ -5,7 +5,13 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from fifth_room_tooling.domain.models import GameDatabase
-from fifth_room_tooling.domain.types import EventRef, ValidationIssue, ValidationSeverity
+from fifth_room_tooling.domain.types import (
+    VARMAP_MODULE_ACCESS_VALUES,
+    EventRef,
+    ValidationIssue,
+    ValidationSeverity,
+    is_valid_varmap_access,
+)
 
 
 class _IndexedRow(Protocol):
@@ -351,6 +357,26 @@ def validate_game_database(db: GameDatabase) -> ValidationReport:
     )
 
     # 2. Cross-table foreign keys & consistency rules
+    allowed_varmap_display = ", ".join(VARMAP_MODULE_ACCESS_VALUES)
+    for pos, varmap_entry in enumerate(db.varmap):
+        for mod in db.varmap_modules:
+            access_val = varmap_entry.module_access.get(mod, "-")
+            if not is_valid_varmap_access(access_val):
+                issues.append(
+                    ValidationIssue(
+                        severity=ValidationSeverity.ERROR,
+                        code="INVALID_VARMAP_ACCESS",
+                        sheet="VARMAP",
+                        table="VARMAP",
+                        row_index=pos,
+                        column=mod,
+                        message=(
+                            f"Invalid VARMAP access '{access_val}' for '{varmap_entry.enum_id}' "
+                            f"in module '{mod}' (expected one of: {allowed_varmap_display})."
+                        ),
+                    )
+                )
+
     for pos, item in enumerate(db.items):
         _check_ref(issues, "ITEMS", "ITEMS", pos, "Name", item.name_id, name_ids, "NAMES")
         _check_ref(
