@@ -16,6 +16,7 @@ from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -63,7 +64,14 @@ from fifth_room_tooling.services.row_clipboard_service import (
 )
 from fifth_room_tooling.ui.commands import DeleteRowsCommand, InsertRowsCommand
 from fifth_room_tooling.ui.delegates import TypedComboBoxDelegate
-from fifth_room_tooling.ui.models import DatabaseTableModel, ValidationIssuesModel
+from fifth_room_tooling.ui.list_editor_dialog import ReferenceListEditorDialog
+from fifth_room_tooling.ui.models import (
+    COLUMN_LIST_OPTIONS_ROLE,
+    COLUMN_LIST_TARGET_ROLE,
+    SORT_ROLE,
+    DatabaseTableModel,
+    ValidationIssuesModel,
+)
 from fifth_room_tooling.ui.table_specs import (
     TABLE_SPECS,
     TABLE_SPECS_BY_KEY,
@@ -109,6 +117,7 @@ class MainWindow(QMainWindow):
 
         self._proxy_model = QSortFilterProxyModel(self)
         self._proxy_model.setSourceModel(self._table_model)
+        self._proxy_model.setSortRole(SORT_ROLE)
         self._proxy_model.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self._proxy_model.setFilterKeyColumn(-1)
 
@@ -975,8 +984,38 @@ class MainWindow(QMainWindow):
             return True
         return False
 
+    def open_list_editor_for_index(self, proxy_idx: QModelIndex) -> bool:
+        """Open the searchable, reorderable list editor dialog for an editable list cell."""
+        if not proxy_idx.isValid() or self._database is None or self._current_spec is None:
+            return False
+        src_idx = self._proxy_model.mapToSource(proxy_idx)
+        if not (self._table_model.flags(src_idx) & Qt.ItemFlag.ItemIsEditable):
+            return False
+
+        list_options = self._table_model.data(src_idx, COLUMN_LIST_OPTIONS_ROLE)
+        if not isinstance(list_options, list):
+            return False
+        target_table = str(
+            self._table_model.data(src_idx, COLUMN_LIST_TARGET_ROLE) or "REFERENCIAS"
+        )
+        col_header = self._table_model.column_header(src_idx.column()) or "Lista"
+        raw_text = str(self._table_model.data(src_idx, Qt.ItemDataRole.EditRole) or "")
+        current_tokens = [tok.strip() for tok in raw_text.split(",") if tok.strip()]
+
+        dialog = ReferenceListEditorDialog(
+            title=f"Editar {self._current_spec.key}.{col_header} ({target_table})",
+            target_table=target_table,
+            available_options=list_options,
+            selected_values=current_tokens,
+            parent=self,
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            joined = ", ".join(dialog.selected_values())
+            return self._table_model.setData(src_idx, joined, Qt.ItemDataRole.EditRole)
+        return False
+
     def build_context_menu_for_index(self, proxy_idx: QModelIndex) -> QMenu:
-        """Build the context menu for a table cell, including typed 'Ir a...' actions."""
+        """Build the context menu for a table cell, including list editor & 'Ir a...' actions."""
         menu = QMenu(self)
 
         if (
@@ -987,6 +1026,21 @@ class MainWindow(QMainWindow):
             src_idx = self._proxy_model.mapToSource(proxy_idx)
             col_header = self._table_model.column_header(src_idx.column())
             cell_text = str(self._table_model.data(src_idx, Qt.ItemDataRole.DisplayRole) or "")
+
+            added_top_section = False
+            list_options = self._table_model.data(src_idx, COLUMN_LIST_OPTIONS_ROLE)
+            if isinstance(list_options, list) and (
+                self._table_model.flags(src_idx) & Qt.ItemFlag.ItemIsEditable
+            ):
+                target_table = str(
+                    self._table_model.data(src_idx, COLUMN_LIST_TARGET_ROLE) or "LISTA"
+                )
+                edit_list_action = menu.addAction(f"Editar lista ({target_table})...")
+                edit_list_action.triggered.connect(
+                    lambda _checked=False, idx=proxy_idx: self.open_list_editor_for_index(idx)
+                )
+                added_top_section = True
+
             if col_header is not None:
                 targets = resolve_cell_references(
                     self._database,
@@ -1012,7 +1066,10 @@ class MainWindow(QMainWindow):
                             )
                             action = container.addAction(label)
                             action.setEnabled(False)
-                    menu.addSeparator()
+                    added_top_section = True
+
+            if added_top_section:
+                menu.addSeparator()
 
         menu.addAction(self._act_copy_rows)
         menu.addAction(self._act_paste_rows)

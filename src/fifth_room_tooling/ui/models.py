@@ -16,6 +16,8 @@ from fifth_room_tooling.domain.models import GameDatabase
 from fifth_room_tooling.domain.types import ValidationIssue, ValidationSeverity
 from fifth_room_tooling.services.reference_service import (
     get_column_options,
+    get_list_column_options,
+    get_list_column_target_table,
     is_cell_value_valid,
     is_column_searchable,
 )
@@ -30,6 +32,9 @@ COLUMN_OPTIONS_ROLE: int = int(Qt.ItemDataRole.UserRole) + 10
 COLUMN_SEARCHABLE_ROLE: int = int(Qt.ItemDataRole.UserRole) + 11
 CELL_INVALID_ROLE: int = int(Qt.ItemDataRole.UserRole) + 12
 COLUMN_HEADER_ROLE: int = int(Qt.ItemDataRole.UserRole) + 13
+SORT_ROLE: int = int(Qt.ItemDataRole.UserRole) + 14
+COLUMN_LIST_OPTIONS_ROLE: int = int(Qt.ItemDataRole.UserRole) + 15
+COLUMN_LIST_TARGET_ROLE: int = int(Qt.ItemDataRole.UserRole) + 16
 
 
 class DatabaseTableModel(QAbstractTableModel):
@@ -169,8 +174,24 @@ class DatabaseTableModel(QAbstractTableModel):
             if self._spec is None:
                 return False
             return is_column_searchable(self._database, self._spec.key, col.header)
+        if role == COLUMN_LIST_OPTIONS_ROLE:
+            if self._spec is None or not (self._spec.editable and col.editable):
+                return None
+            return get_list_column_options(self._database, self._spec.key, col.header)
+        if role == COLUMN_LIST_TARGET_ROLE:
+            if self._spec is None or not (self._spec.editable and col.editable):
+                return None
+            return get_list_column_target_table(self._database, self._spec.key, col.header)
 
         raw_value = col.getter(self._database, row)
+        if role == SORT_ROLE:
+            if col.is_numeric:
+                try:
+                    return int(raw_value.strip())
+                except ValueError:
+                    return raw_value.casefold()
+            return raw_value.casefold()
+
         is_invalid = self._spec is not None and not is_cell_value_valid(
             self._database, self._spec.key, col.header, raw_value
         )

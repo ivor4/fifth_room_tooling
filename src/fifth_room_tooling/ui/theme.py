@@ -542,7 +542,36 @@ QProgressBar::chunk {{
     );
 }}
 
-/* Tooltips & Buttons */
+/* Tooltips, Lists & Buttons */
+QDialog {{
+    background-color: {t.window_bg};
+}}
+
+QListWidget {{
+    background-color: {t.surface_bg};
+    color: {t.text_primary};
+    border: 1px solid {t.border};
+    border-radius: 6px;
+    padding: 4px;
+    outline: none;
+}}
+
+QListWidget::item {{
+    padding: 5px 8px;
+    border-radius: 4px;
+    margin: 1px 0px;
+}}
+
+QListWidget::item:hover {{
+    background-color: {t.elevated_bg};
+}}
+
+QListWidget::item:selected {{
+    background-color: {t.selection_bg};
+    color: {t.selection_text};
+    border-left: 3px solid {t.accent};
+}}
+
 QToolTip {{
     background-color: {t.elevated_bg};
     color: {t.text_primary};
@@ -567,6 +596,12 @@ QPushButton:hover {{
 
 QPushButton:pressed {{
     background-color: {t.selection_bg};
+}}
+
+QPushButton:disabled {{
+    background-color: {t.panel_bg};
+    color: {t.text_disabled};
+    border-color: {t.border_subtle};
 }}
 """
 

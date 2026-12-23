@@ -40,6 +40,7 @@ class ColumnSpec:
     getter: Callable[[GameDatabase, Any], str]
     setter: Callable[[Any, str], None] | None = None
     tooltip: str = ""
+    is_numeric: bool = False
 
     @property
     def editable(self) -> bool:
@@ -124,7 +125,13 @@ def _int_col(
     def _set(row: Any, val: str) -> None:
         setattr(row, attr, _parse_int_input(val, allow_negative=allow_negative))
 
-    return ColumnSpec(header=header, getter=_get, setter=_set, tooltip=tooltip)
+    return ColumnSpec(
+        header=header,
+        getter=_get,
+        setter=_set,
+        tooltip=tooltip,
+        is_numeric=True,
+    )
 
 
 def _bool_col(header: str, attr: str) -> ColumnSpec:
@@ -186,6 +193,7 @@ def _index_col() -> ColumnSpec:
         getter=lambda _db, row: str(row.index),
         setter=None,
         tooltip="Índice N calculado automáticamente",
+        is_numeric=True,
     )
 
 
@@ -639,7 +647,7 @@ TABLE_SPECS: tuple[TableSpec, ...] = (
             "(positivos + prefijo '(NOT)', solo lectura)."
         ),
         columns_factory=lambda _db: [
-            ColumnSpec("N", lambda _db, row: str(row[0]), None),
+            ColumnSpec("N", lambda _db, row: str(row[0]), None, is_numeric=True),
             ColumnSpec("EVENT_COMBI_ID", lambda _db, row: str(row[1]), None),
         ],
         default_row_factory=None,

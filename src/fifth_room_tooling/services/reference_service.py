@@ -1,5 +1,6 @@
 """Centralized catalog options, validation, and cross-table reference rules."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from fifth_room_tooling.domain.models import GameDatabase
@@ -238,6 +239,43 @@ def get_column_options(
     if rule.target_table is not None:
         return get_table_ids(db, rule.target_table)
     return None
+
+
+def get_list_column_options(
+    db: GameDatabase,
+    table_key: str,
+    column_header: str,
+) -> list[str] | None:
+    """Return selectable catalog choices for multi-value list reference columns."""
+    rule = get_column_rule(db, table_key, column_header)
+    if rule is None or not rule.is_list or rule.target_table is None:
+        return None
+    if rule.is_event_ref:
+        return get_table_ids(db, "EVENT_COMBIS")
+    return get_table_ids(db, rule.target_table)
+
+
+def get_list_column_target_table(
+    db: GameDatabase,
+    table_key: str,
+    column_header: str,
+) -> str | None:
+    """Return the target table key for a multi-value list reference column, or None."""
+    rule = get_column_rule(db, table_key, column_header)
+    if rule is None or not rule.is_list or rule.target_table is None:
+        return None
+    return rule.target_table
+
+
+def filter_catalog_options(options: Sequence[str], query: str) -> list[str]:
+    """Filter catalog IDs by case-insensitive partial substring (supports multiple terms).
+
+    Every whitespace-separated token in `query` must appear anywhere inside the option.
+    """
+    tokens = [tok for tok in query.strip().casefold().split() if tok]
+    if not tokens:
+        return list(options)
+    return [opt for opt in options if all(tok in opt.casefold() for tok in tokens)]
 
 
 def is_column_searchable(
