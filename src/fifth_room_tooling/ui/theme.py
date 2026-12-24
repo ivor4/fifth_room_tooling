@@ -603,6 +603,38 @@ QPushButton:disabled {{
     color: {t.text_disabled};
     border-color: {t.border_subtle};
 }}
+
+/* Bottom Tool Tabs (Validation & Find All References) */
+QTabWidget#bottomToolTabs::pane {{
+    background-color: {t.panel_bg};
+    border: 1px solid {t.border_subtle};
+    border-radius: 8px;
+    top: -1px;
+}}
+
+QTabWidget#bottomToolTabs > QTabBar::tab {{
+    background-color: {t.surface_bg};
+    color: {t.text_secondary};
+    border: 1px solid {t.border_subtle};
+    border-bottom: none;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    padding: 5px 12px;
+    margin-right: 3px;
+    font-weight: 500;
+}}
+
+QTabWidget#bottomToolTabs > QTabBar::tab:selected {{
+    background-color: {t.panel_bg};
+    color: {t.accent};
+    border-color: {t.border};
+    font-weight: 600;
+}}
+
+QTabWidget#bottomToolTabs > QTabBar::tab:hover:!selected {{
+    background-color: {t.elevated_bg};
+    color: {t.text_primary};
+}}
 """
 
 

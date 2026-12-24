@@ -14,6 +14,7 @@ from PySide6.QtGui import QBrush, QColor, QUndoStack
 
 from fifth_room_tooling.domain.models import GameDatabase
 from fifth_room_tooling.domain.types import ValidationIssue, ValidationSeverity
+from fifth_room_tooling.services.reference_graph_service import ReferenceUsage
 from fifth_room_tooling.services.reference_service import (
     ColumnReferenceRule,
     get_column_options,
@@ -497,4 +498,93 @@ class ValidationIssuesModel(QAbstractTableModel):
             if issue.severity is ValidationSeverity.ERROR:
                 return QBrush(QColor(self._theme_tokens.error_bg))
             return QBrush(QColor(self._theme_tokens.warning_bg))
+        return None
+
+
+class ReferenceUsagesModel(QAbstractTableModel):
+    """Read-only Qt table model listing ReferenceUsage results ('Find All References')."""
+
+    _HEADERS: tuple[str, ...] = (
+        "Tabla",
+        "ID origen",
+        "Columna",
+        "Valor",
+        "Fila",
+    )
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._usages: list[ReferenceUsage] = []
+
+    def set_usages(self, usages: list[ReferenceUsage]) -> None:
+        """Replace the displayed list of reference usages."""
+        self.beginResetModel()
+        self._usages = list(usages)
+        self.endResetModel()
+
+    def usage_at(self, row: int) -> ReferenceUsage | None:
+        """Return the ReferenceUsage at `row`, or None if out of bounds."""
+        if 0 <= row < len(self._usages):
+            return self._usages[row]
+        return None
+
+    def rowCount(self, parent: _ModelIndex = _INVALID_INDEX) -> int:
+        if parent.isValid():
+            return 0
+        return len(self._usages)
+
+    def columnCount(self, parent: _ModelIndex = _INVALID_INDEX) -> int:
+        if parent.isValid():
+            return 0
+        return len(self._HEADERS)
+
+    def headerData(
+        self,
+        section: int,
+        orientation: Qt.Orientation,
+        role: int = Qt.ItemDataRole.DisplayRole,
+    ) -> Any:
+        if role == Qt.ItemDataRole.DisplayRole:
+            if orientation == Qt.Orientation.Horizontal and 0 <= section < len(self._HEADERS):
+                return self._HEADERS[section]
+            if orientation == Qt.Orientation.Vertical:
+                return str(section + 1)
+        return None
+
+    def data(self, index: _ModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
+        if not index.isValid():
+            return None
+        row_idx = index.row()
+        col_idx = index.column()
+        if not (0 <= row_idx < len(self._usages) and 0 <= col_idx < len(self._HEADERS)):
+            return None
+
+        usage = self._usages[row_idx]
+        if role == SORT_ROLE:
+            if col_idx == 4:
+                return usage.source_row_index + 1
+            values_sort = (
+                usage.source_table.casefold(),
+                usage.source_id.casefold(),
+                usage.column_header.casefold(),
+                usage.raw_token.casefold(),
+            )
+            return values_sort[col_idx]
+
+        if role == Qt.ItemDataRole.DisplayRole:
+            values = (
+                usage.source_table,
+                usage.source_id,
+                usage.column_header,
+                usage.raw_token,
+                str(usage.source_row_index + 1),
+            )
+            return values[col_idx]
+
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return (
+                f"{usage.source_table}.{usage.source_id} ({usage.column_header}) "
+                f"→ {usage.target_table}: {usage.raw_token}\n"
+                "Doble clic para ir al elemento origen."
+            )
         return None

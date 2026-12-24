@@ -22,6 +22,81 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="FifthRoom_Tooling.py" />
+    <Compile Include="src\fifth_room_tooling\config.py" />
+    <Compile Include="src\fifth_room_tooling\domain\models.py" />
+    <Compile Include="src\fifth_room_tooling\domain\types.py" />
+    <Compile Include="src\fifth_room_tooling\domain\validation.py" />
+    <Compile Include="src\fifth_room_tooling\domain\__init__.py" />
+    <Compile Include="src\fifth_room_tooling\io\csv_exporter.py" />
+    <Compile Include="src\fifth_room_tooling\io\csv_reader.py" />
+    <Compile Include="src\fifth_room_tooling\io\errors.py" />
+    <Compile Include="src\fifth_room_tooling\io\excel_reader.py" />
+    <Compile Include="src\fifth_room_tooling\io\__init__.py" />
+    <Compile Include="src\fifth_room_tooling\services\database_service.py" />
+    <Compile Include="src\fifth_room_tooling\services\navigation_service.py" />
+    <Compile Include="src\fifth_room_tooling\services\reference_service.py" />
+    <Compile Include="src\fifth_room_tooling\services\row_clipboard_service.py" />
+    <Compile Include="src\fifth_room_tooling\services\__init__.py" />
+    <Compile Include="src\fifth_room_tooling\ui\app.py" />
+    <Compile Include="src\fifth_room_tooling\ui\commands.py" />
+    <Compile Include="src\fifth_room_tooling\ui\delegates.py" />
+    <Compile Include="src\fifth_room_tooling\ui\list_editor_dialog.py" />
+    <Compile Include="src\fifth_room_tooling\ui\main_window.py" />
+    <Compile Include="src\fifth_room_tooling\ui\models.py" />
+    <Compile Include="src\fifth_room_tooling\ui\table_specs.py" />
+    <Compile Include="src\fifth_room_tooling\ui\theme.py" />
+    <Compile Include="src\fifth_room_tooling\ui\workers.py" />
+    <Compile Include="src\fifth_room_tooling\ui\__init__.py" />
+    <Compile Include="src\fifth_room_tooling\__init__.py" />
+    <Compile Include="src\fifth_room_tooling\__main__.py" />
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="src\" />
+    <Folder Include="src\fifth_room_tooling.egg-info\" />
+    <Folder Include="src\fifth_room_tooling\" />
+    <Folder Include="src\fifth_room_tooling\domain\" />
+    <Folder Include="src\fifth_room_tooling\domain\__pycache__\" />
+    <Folder Include="src\fifth_room_tooling\io\" />
+    <Folder Include="src\fifth_room_tooling\io\__pycache__\" />
+    <Folder Include="src\fifth_room_tooling\services\" />
+    <Folder Include="src\fifth_room_tooling\services\__pycache__\" />
+    <Folder Include="src\fifth_room_tooling\ui\" />
+    <Folder Include="src\fifth_room_tooling\ui\__pycache__\" />
+    <Folder Include="src\fifth_room_tooling\__pycache__\" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="src\fifth_room_tooling.egg-info\dependency_links.txt" />
+    <Content Include="src\fifth_room_tooling.egg-info\entry_points.txt" />
+    <Content Include="src\fifth_room_tooling.egg-info\PKG-INFO" />
+    <Content Include="src\fifth_room_tooling.egg-info\requires.txt" />
+    <Content Include="src\fifth_room_tooling.egg-info\SOURCES.txt" />
+    <Content Include="src\fifth_room_tooling.egg-info\top_level.txt" />
+    <Content Include="src\fifth_room_tooling\domain\__pycache__\models.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\domain\__pycache__\types.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\domain\__pycache__\validation.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\domain\__pycache__\__init__.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\io\__pycache__\csv_exporter.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\io\__pycache__\csv_reader.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\io\__pycache__\errors.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\io\__pycache__\excel_reader.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\io\__pycache__\__init__.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\services\__pycache__\database_service.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\services\__pycache__\navigation_service.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\services\__pycache__\reference_service.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\services\__pycache__\row_clipboard_service.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\services\__pycache__\__init__.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\app.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\commands.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\delegates.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\list_editor_dialog.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\main_window.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\models.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\table_specs.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\theme.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\workers.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\__init__.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\__pycache__\config.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\__pycache__\__init__.cpython-313.pyc" />
   </ItemGroup>
   <Import Project="$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)\Python Tools\Microsoft.PythonTools.targets" />
   <!-- Uncomment the CoreCompile target to enable the Build command in

@@ -13,7 +13,7 @@ from PySide6.QtCore import (
     Qt,
     QThreadPool,
 )
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QUndoStack
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QKeySequence, QUndoStack
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -30,7 +30,9 @@ from PySide6.QtWidgets import (
     QSplitter,
     QStackedWidget,
     QStatusBar,
+    QTabBar,
     QTableView,
+    QTabWidget,
     QToolBar,
     QTreeWidget,
     QTreeWidgetItem,
@@ -52,8 +54,17 @@ from fifth_room_tooling.services.navigation_service import (
     NavigationLocation,
     resolve_location_row,
 )
+from fifth_room_tooling.services.reference_graph_service import (
+    EntityKey,
+    ReferenceGraphIndex,
+    ReferenceUsage,
+    find_references_to,
+    is_referencable_table,
+    normalize_entity_key,
+)
 from fifth_room_tooling.services.reference_service import (
     ReferenceTarget,
+    find_row_index_by_id,
     get_affected_table_keys,
     get_derived_dependent_table_keys,
     get_row_id,
@@ -77,6 +88,8 @@ from fifth_room_tooling.ui.models import (
     DatabaseTableModel,
     ValidationIssuesModel,
 )
+from fifth_room_tooling.ui.reference_map_window import ReferenceMapWindow
+from fifth_room_tooling.ui.reference_results_tab import ReferenceResultsTab
 from fifth_room_tooling.ui.table_specs import (
     TABLE_SPECS,
     TABLE_SPECS_BY_KEY,
@@ -130,6 +143,9 @@ class MainWindow(QMainWindow):
         self._theme_name: ThemeName = ThemeName.DARK
         self._theme_tokens: ThemeTokens = get_theme_tokens(self._theme_name)
         self._table_pages: dict[str, _CachedTablePage] = {}
+        self._reference_tabs: dict[EntityKey, ReferenceResultsTab] = {}
+        self._reference_map_windows: list[ReferenceMapWindow] = []
+        self._reference_graph_index: ReferenceGraphIndex | None = None
 
         self._empty_table_model = DatabaseTableModel(self, theme_tokens=self._theme_tokens)
         self._empty_table_model.set_undo_stack(self._undo_stack)
@@ -189,6 +205,21 @@ class MainWindow(QMainWindow):
         """Return the currently active UI visual theme."""
         return self._theme_name
 
+    @property
+    def bottom_tabs(self) -> QTabWidget:
+        """Expose the bottom tool tabs (Validation + Find All References)."""
+        return self._bottom_tabs
+
+    @property
+    def reference_tabs(self) -> dict[EntityKey, ReferenceResultsTab]:
+        """Expose currently open Find All References tabs keyed by canonical EntityKey."""
+        return dict(self._reference_tabs)
+
+    @property
+    def reference_map_windows(self) -> list[ReferenceMapWindow]:
+        """Expose currently open 2D Reference Map windows."""
+        return list(self._reference_map_windows)
+
     def cached_table_keys(self) -> set[str]:
         """Return the set of table keys currently cached as reusable Qt pages."""
         return set(self._table_pages.keys())
@@ -218,6 +249,8 @@ class MainWindow(QMainWindow):
         for page in self._table_pages.values():
             page.model.set_theme_tokens(self._theme_tokens)
         self._issues_model.set_theme_tokens(self._theme_tokens)
+        for map_win in list(self._reference_map_windows):
+            map_win.set_theme_tokens(self._theme_tokens)
         self._act_theme_dark.setChecked(theme is ThemeName.DARK)
         self._act_theme_light.setChecked(theme is ThemeName.LIGHT)
         self._refresh_widget_style(self._validation_summary_label)
@@ -404,8 +437,14 @@ class MainWindow(QMainWindow):
         table_layout.addWidget(self._table_stack)
         right_splitter.addWidget(table_container)
 
-        # Bottom validation panel
-        val_container = QWidget(self)
+        # Bottom tool panel: tabbed Validation + Find All References (Visual Studio style)
+        self._bottom_tabs = QTabWidget(self)
+        self._bottom_tabs.setObjectName("bottomToolTabs")
+        self._bottom_tabs.setTabsClosable(True)
+        self._bottom_tabs.setDocumentMode(True)
+        self._bottom_tabs.tabCloseRequested.connect(self._on_bottom_tab_close_requested)
+
+        val_container = QWidget(self._bottom_tabs)
         val_container.setObjectName("validationCard")
         val_layout = QVBoxLayout(val_container)
         val_layout.setContentsMargins(10, 8, 10, 10)
@@ -431,7 +470,12 @@ class MainWindow(QMainWindow):
         self._issues_view.verticalHeader().setDefaultSectionSize(26)
         self._issues_view.clicked.connect(self._on_issue_clicked)
         val_layout.addWidget(self._issues_view)
-        right_splitter.addWidget(val_container)
+
+        self._bottom_tabs.addTab(val_container, "Validación")
+        tab_bar = self._bottom_tabs.tabBar()
+        tab_bar.setTabButton(0, QTabBar.ButtonPosition.RightSide, None)
+        tab_bar.setTabButton(0, QTabBar.ButtonPosition.LeftSide, None)
+        right_splitter.addWidget(self._bottom_tabs)
 
         right_splitter.setStretchFactor(0, 3)
         right_splitter.setStretchFactor(1, 1)
@@ -723,6 +767,8 @@ class MainWindow(QMainWindow):
 
         previous_file = self._current_file
         self._clear_table_cache()
+        self._close_all_reference_tools()
+        self._reference_graph_index = None
         self._database = result.database
         self._current_file = path
         self._parse_issues = list(result.parse_issues)
@@ -1045,6 +1091,7 @@ class MainWindow(QMainWindow):
         self._refresh_widget_style(self._validation_summary_label)
 
     def _on_database_mutated(self, table_key: str | None = None) -> None:
+        self._reference_graph_index = None
         effective_key = (
             table_key
             if table_key is not None
@@ -1100,6 +1147,7 @@ class MainWindow(QMainWindow):
             self._table_view.scrollTo(first_proxy)
 
     def _on_rows_command_applied(self, table_key: str, highlight_rows: list[int]) -> None:
+        self._reference_graph_index = None
         self.invalidate_affected_table_caches(table_key, structural=True)
         if self._current_spec is None or self._current_spec.key != table_key:
             self.select_table(table_key)
@@ -1264,8 +1312,178 @@ class MainWindow(QMainWindow):
             return self._table_model.setData(src_idx, joined, Qt.ItemDataRole.EditRole)
         return False
 
+    def _on_bottom_tab_close_requested(self, index: int) -> None:
+        if index <= 0:
+            return
+        widget = self._bottom_tabs.widget(index)
+        if isinstance(widget, ReferenceResultsTab):
+            self._reference_tabs.pop(widget.target, None)
+        self._bottom_tabs.removeTab(index)
+        if widget is not None:
+            widget.deleteLater()
+
+    def _close_all_reference_tools(self) -> None:
+        for idx in range(self._bottom_tabs.count() - 1, 0, -1):
+            widget = self._bottom_tabs.widget(idx)
+            self._bottom_tabs.removeTab(idx)
+            if widget is not None:
+                widget.deleteLater()
+        self._reference_tabs.clear()
+
+        for map_win in list(self._reference_map_windows):
+            map_win.close()
+        self._reference_map_windows.clear()
+
+    def _get_or_build_reference_graph_index(self) -> ReferenceGraphIndex | None:
+        if self._database is None:
+            return None
+        if self._reference_graph_index is None:
+            self._reference_graph_index = ReferenceGraphIndex(self._database)
+        return self._reference_graph_index
+
+    def search_references_for(self, target: EntityKey) -> ReferenceResultsTab | None:
+        """Open or refresh a Visual Studio-style tab listing all references to `target`."""
+        if self._database is None:
+            return None
+        canonical = normalize_entity_key(target.table_key, target.entity_id)
+        if not canonical.entity_id:
+            return None
+
+        usages = find_references_to(self._database, canonical.table_key, canonical.entity_id)
+        tab_title = f"Referencias: {canonical.entity_id} ({len(usages)})"
+        existing = self._reference_tabs.get(canonical)
+        if existing is not None:
+            existing.set_usages(usages)
+            tab_idx = self._bottom_tabs.indexOf(existing)
+            if tab_idx >= 0:
+                self._bottom_tabs.setTabText(tab_idx, tab_title)
+                self._bottom_tabs.setCurrentIndex(tab_idx)
+            self.statusBar().showMessage(
+                f"Referencias a {canonical.format_label()}: {len(usages)} coincidencia(s)."
+            )
+            return existing
+
+        tab = ReferenceResultsTab(canonical, usages, self._bottom_tabs)
+        tab.usage_activated.connect(self.navigate_to_reference_usage)
+        tab.open_map_requested.connect(self.open_reference_map)
+        tab.refresh_requested.connect(self.search_references_for)
+        self._reference_tabs[canonical] = tab
+        tab_idx = self._bottom_tabs.addTab(tab, tab_title)
+        self._bottom_tabs.setCurrentIndex(tab_idx)
+        self.statusBar().showMessage(
+            f"Referencias a {canonical.format_label()}: {len(usages)} coincidencia(s)."
+        )
+        return tab
+
+    def navigate_to_reference_usage(self, usage: ReferenceUsage) -> bool:
+        """Navigate to the source table and row reported by a ReferenceUsage."""
+        if self._database is None or usage.source_table not in TABLE_SPECS_BY_KEY:
+            return False
+        dest = NavigationLocation(
+            table_key=usage.source_table,
+            row_id=usage.source_id or None,
+            row_index=usage.source_row_index,
+        )
+        self._nav_history.visit(dest)
+        if self._apply_navigation_location(dest):
+            self.statusBar().showMessage(
+                f"Navegado a {usage.source_table}: {usage.source_id} ({usage.column_header})."
+            )
+            return True
+        return False
+
+    def navigate_to_entity(self, entity: EntityKey) -> bool:
+        """Navigate to an EntityKey in its owning table and bring MainWindow forward."""
+        if self._database is None:
+            return False
+        canonical = normalize_entity_key(entity.table_key, entity.entity_id)
+        if canonical.table_key not in TABLE_SPECS_BY_KEY:
+            return False
+        row_idx = find_row_index_by_id(self._database, canonical.table_key, canonical.entity_id)
+        if row_idx is None:
+            self.statusBar().showMessage(
+                f"Elemento no encontrado en BD: {canonical.format_label()}."
+            )
+            return False
+        dest = NavigationLocation(
+            table_key=canonical.table_key,
+            row_id=canonical.entity_id,
+            row_index=row_idx,
+        )
+        self._nav_history.visit(dest)
+        if self._apply_navigation_location(dest):
+            self.raise_()
+            self.activateWindow()
+            self.statusBar().showMessage(f"Navegado a {canonical.format_label()}.")
+            return True
+        return False
+
+    def open_reference_map(self, root: EntityKey) -> ReferenceMapWindow | None:
+        """Open a new 2D interactive Reference Map window rooted at `root`."""
+        if self._database is None:
+            return None
+        canonical = normalize_entity_key(root.table_key, root.entity_id)
+        if not canonical.entity_id:
+            return None
+        graph_index = self._get_or_build_reference_graph_index()
+        map_win = ReferenceMapWindow(
+            self._database,
+            canonical,
+            graph_index=graph_index,
+            theme_tokens=self._theme_tokens,
+            parent=self,
+        )
+        map_win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        map_win.navigate_requested.connect(self.navigate_to_entity)
+        map_win.find_references_requested.connect(self.search_references_for)
+        map_win.destroyed.connect(
+            lambda _obj=None, w=map_win: self._on_reference_map_closed(w)
+        )
+        self._reference_map_windows.append(map_win)
+        map_win.show()
+        map_win.raise_()
+        map_win.activateWindow()
+        self.statusBar().showMessage(
+            f"Mapa de referencias abierto para {canonical.format_label()}."
+        )
+        return map_win
+
+    def _on_reference_map_closed(self, map_win: ReferenceMapWindow) -> None:
+        if map_win in self._reference_map_windows:
+            self._reference_map_windows.remove(map_win)
+
+    def _resolve_searchable_context_entities(
+        self,
+        src_idx: QModelIndex,
+        targets: list[ReferenceTarget],
+    ) -> tuple[list[EntityKey], EntityKey | None]:
+        """Return `(valid_cell_entities, current_row_entity)` for contextual reference tools."""
+        cell_entities: list[EntityKey] = []
+        seen: set[EntityKey] = set()
+        for target in targets:
+            if not target.exists:
+                continue
+            key = normalize_entity_key(target.target_table, target.lookup_id)
+            if key.entity_id and key not in seen:
+                seen.add(key)
+                cell_entities.append(key)
+
+        row_entity: EntityKey | None = None
+        if (
+            self._database is not None
+            and self._current_spec is not None
+            and is_referencable_table(self._current_spec.key)
+        ):
+            row_id = get_row_id(self._database, self._current_spec.key, src_idx.row())
+            if row_id:
+                candidate = normalize_entity_key(self._current_spec.key, row_id)
+                if candidate.entity_id and candidate not in seen:
+                    row_entity = candidate
+
+        return cell_entities, row_entity
+
     def build_context_menu_for_index(self, proxy_idx: QModelIndex) -> QMenu:
-        """Build the context menu for a table cell, including list editor & 'Ir a...' actions."""
+        """Build the context menu for a table cell, including references and map actions."""
         menu = QMenu(self)
 
         if (
@@ -1291,6 +1509,7 @@ class MainWindow(QMainWindow):
                 )
                 added_top_section = True
 
+            targets: list[ReferenceTarget] = []
             if col_header is not None:
                 targets = resolve_cell_references(
                     self._database,
@@ -1318,6 +1537,62 @@ class MainWindow(QMainWindow):
                             action.setEnabled(False)
                     added_top_section = True
 
+            cell_entities, row_entity = self._resolve_searchable_context_entities(
+                src_idx, targets
+            )
+            if cell_entities or row_entity is not None:
+                if added_top_section:
+                    menu.addSeparator()
+                if len(cell_entities) <= 1:
+                    for entity in cell_entities:
+                        act_refs = menu.addAction(f"Buscar referencias de {entity.entity_id}")
+                        act_refs.triggered.connect(
+                            lambda _checked=False, e=entity: self.search_references_for(e)
+                        )
+                        act_map = menu.addAction(f"Mapa de referencias de {entity.entity_id}")
+                        act_map.triggered.connect(
+                            lambda _checked=False, e=entity: self.open_reference_map(e)
+                        )
+                    if row_entity is not None:
+                        suffix = " (fila actual)" if cell_entities else ""
+                        act_row_refs = menu.addAction(
+                            f"Buscar referencias de {row_entity.entity_id}{suffix}"
+                        )
+                        act_row_refs.triggered.connect(
+                            lambda _checked=False, e=row_entity: self.search_references_for(e)
+                        )
+                        act_row_map = menu.addAction(
+                            f"Mapa de referencias de {row_entity.entity_id}{suffix}"
+                        )
+                        act_row_map.triggered.connect(
+                            lambda _checked=False, e=row_entity: self.open_reference_map(e)
+                        )
+                else:
+                    refs_submenu = menu.addMenu("Buscar referencias de...")
+                    map_submenu = menu.addMenu("Mapa de referencias de...")
+                    for entity in cell_entities:
+                        act_r = refs_submenu.addAction(entity.format_label())
+                        act_r.triggered.connect(
+                            lambda _checked=False, e=entity: self.search_references_for(e)
+                        )
+                        act_m = map_submenu.addAction(entity.format_label())
+                        act_m.triggered.connect(
+                            lambda _checked=False, e=entity: self.open_reference_map(e)
+                        )
+                    if row_entity is not None:
+                        refs_submenu.addSeparator()
+                        map_submenu.addSeparator()
+                        row_label = f"{row_entity.format_label()} (fila actual)"
+                        act_rr = refs_submenu.addAction(row_label)
+                        act_rr.triggered.connect(
+                            lambda _checked=False, e=row_entity: self.search_references_for(e)
+                        )
+                        act_rm = map_submenu.addAction(row_label)
+                        act_rm.triggered.connect(
+                            lambda _checked=False, e=row_entity: self.open_reference_map(e)
+                        )
+                added_top_section = True
+
             if added_top_section:
                 menu.addSeparator()
 
@@ -1327,6 +1602,10 @@ class MainWindow(QMainWindow):
         menu.addAction(self._act_add_row)
         menu.addAction(self._act_del_row)
         return menu
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._close_all_reference_tools()
+        super().closeEvent(event)
 
     def _on_table_context_menu(self, pos: QPoint) -> None:
         proxy_idx = self._table_view.indexAt(pos)
