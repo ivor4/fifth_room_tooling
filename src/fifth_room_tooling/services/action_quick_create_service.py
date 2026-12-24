@@ -7,7 +7,8 @@ ACTION_TYPE_EVENT: str = "ACTION_TYPE_EVENT"
 ACTION_TYPE_SPAWN: str = "ACTION_TYPE_SPAWN"
 ACTION_TYPE_DESPAWN: str = "ACTION_TYPE_DESPAWN"
 ACTION_TYPE_EARN_ITEM: str = "ACTION_TYPE_EARN_ITEM"
-ACTION_TYPE_TRIGGER_ANIMATION: str = "ACTION_TYPE_TRIGGER_ANIMATION"
+ACTION_TYPE_TRIGGER_ITEM_ANIMATION: str = "ACTION_TYPE_TRIGGER_ITEM_ANIMATION"
+ACTION_TYPE_SOUND: str = "ACTION_TYPE_SOUND"
 
 
 def _strip_prefix(identifier: str, prefix: str) -> str:
@@ -36,6 +37,7 @@ def _build_default_action(
     target_item: str = "ITEM_NONE",
     target_events: list[EventRef] | None = None,
     trigger_animation: str = "ANIMATION_TRIGGER_ZERO",
+    target_sound: str = "SOUND_NONE",
 ) -> Action:
     """Construct an Action row with all unaffected columns set to their NONE/default sentinels."""
     return Action(
@@ -47,7 +49,9 @@ def _build_default_action(
         target_sprite="SPRITE_NONE",
         target_character="CHARACTER_NONE",
         target_memento="MEMENTO_NONE",
-        target_events=list(target_events) if target_events is not None else [EventRef("EVENT_NONE")],
+        target_events=list(target_events)
+        if target_events is not None
+        else [EventRef("EVENT_NONE")],
         target_decision="DECISION_NONE",
         target_moment_of_day="MOMENT_ANY",
         target_dialogue="DIALOG_NONE",
@@ -55,7 +59,7 @@ def _build_default_action(
         target_phrase="PHRASE_NONE",
         trigger_animation=trigger_animation,
         target_animation="ANIMATION_NONE",
-        target_sound="SOUND_NONE",
+        target_sound=target_sound,
         target_scene="ROOM_NONE",
         target_waypoint_tag="",
         option_bool_nullable_1=NullableBool.NONE,
@@ -164,15 +168,27 @@ def build_item_trigger_animation_action(
     item_id: str,
     trigger_id: str,
 ) -> Action:
-    """Build a new ACTION_TYPE_TRIGGER_ANIMATION Action targeting `item_id` and `trigger_id`."""
+    """Build a new ACTION_TYPE_TRIGGER_ITEM_ANIMATION Action for `item_id` and `trigger_id`."""
     item_stem = _strip_prefix(item_id, "ITEM_")
     trig_stem = _strip_prefix(trigger_id, "ANIMATION_TRIGGER_")
-    base_id = f"ACTION_{item_stem}_ANIMATE_{trig_stem}" if trig_stem else f"ACTION_{item_stem}_ANIMATE"
+    base_id = (
+        f"ACTION_{item_stem}_ANIMATE_{trig_stem}" if trig_stem else f"ACTION_{item_stem}_ANIMATE"
+    )
     action_id = make_unique_action_id(db, base_id)
     return _build_default_action(
         action_id=action_id,
-        action_type=ACTION_TYPE_TRIGGER_ANIMATION,
+        action_type=ACTION_TYPE_TRIGGER_ITEM_ANIMATION,
         target_item=item_id.strip(),
         trigger_animation=trigger_id.strip(),
     )
 
+
+def build_sound_action(db: GameDatabase, sound_id: str) -> Action:
+    """Build a new ACTION_TYPE_SOUND Action targeting `sound_id` (always unique via suffix)."""
+    stem = _strip_prefix(sound_id, "SOUND_")
+    action_id = make_unique_action_id(db, f"ACTION_{stem}_SOUND")
+    return _build_default_action(
+        action_id=action_id,
+        action_type=ACTION_TYPE_SOUND,
+        target_sound=sound_id.strip(),
+    )

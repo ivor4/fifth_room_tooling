@@ -6,11 +6,18 @@ from typing import Any
 
 from PySide6.QtGui import QUndoCommand
 
-from fifth_room_tooling.domain.models import GameDatabase
+from fifth_room_tooling.domain.models import GameDatabase, Sound
 from fifth_room_tooling.services.database_service import (
+    compute_insert_position,
     delete_rows_at,
     insert_rows_at,
     restore_deleted_rows,
+)
+from fifth_room_tooling.services.dialog_option_service import (
+    DialogOptionEditPayload,
+    DialogOptionUndoSnapshot,
+    apply_dialog_option_edit,
+    revert_dialog_option_edit,
 )
 
 
@@ -111,3 +118,79 @@ class DeleteRowsCommand(QUndoCommand):
         restored_positions = [pos for pos, _ in self._removed_rows]
         self._on_after_change(self._table_key, restored_positions)
 
+
+class CreateAssociatedSoundCommand(QUndoCommand):
+    """Undoable creation of a Sound row linked to an existing Phrase."""
+
+    def __init__(
+        self,
+        db: GameDatabase,
+        phrase_row_index: int,
+        new_sound: Sound,
+        on_after_change: Callable[[Sequence[str], str, list[int]], None],
+    ) -> None:
+        super().__init__(f"Crear sonido asociado {new_sound.sound_id}")
+        self._db = db
+        self._phrase_row_index = phrase_row_index
+        self._new_sound = deepcopy(new_sound)
+        self._old_sound_id: str = ""
+        self._inserted_sound_pos: int | None = None
+        self._on_after_change = on_after_change
+
+    def redo(self) -> None:
+        pos = compute_insert_position(self._db, "sounds", None, before_last_sentinel=True)
+        self._inserted_sound_pos = pos
+        self._db.sounds.insert(pos, deepcopy(self._new_sound))
+        if 0 <= self._phrase_row_index < len(self._db.phrases):
+            phrase = self._db.phrases[self._phrase_row_index]
+            self._old_sound_id = phrase.sound_id
+            phrase.sound_id = self._new_sound.sound_id
+        self._db.recalculate_derived_values()
+        self._on_after_change(("SOUNDS", "PHRASES"), "PHRASES", [self._phrase_row_index])
+
+    def undo(self) -> None:
+        if 0 <= self._phrase_row_index < len(self._db.phrases):
+            self._db.phrases[self._phrase_row_index].sound_id = self._old_sound_id
+        if self._inserted_sound_pos is not None and 0 <= self._inserted_sound_pos < len(
+            self._db.sounds
+        ):
+            del self._db.sounds[self._inserted_sound_pos]
+        self._db.recalculate_derived_values()
+        self._on_after_change(("SOUNDS", "PHRASES"), "PHRASES", [self._phrase_row_index])
+
+
+class ApplyDialogOptionEditCommand(QUndoCommand):
+    """Undoable atomic commit of DialogOptionEditorDialog changes across tables."""
+
+    def __init__(
+        self,
+        db: GameDatabase,
+        option_id: str,
+        payload: DialogOptionEditPayload,
+        on_after_change: Callable[[Sequence[str], str, list[int]], None],
+    ) -> None:
+        super().__init__(f"Editar diálogo {option_id}")
+        self._db = db
+        self._payload = deepcopy(payload)
+        self._snapshot: DialogOptionUndoSnapshot | None = None
+        self._on_after_change = on_after_change
+
+    def redo(self) -> None:
+        self._snapshot = apply_dialog_option_edit(self._db, self._payload)
+        affected: list[str] = ["DIALOG_OPTIONS"]
+        if self._payload.new_phrases or self._payload.updated_phrases:
+            affected.append("PHRASES")
+        if self._payload.new_sounds:
+            affected.append("SOUNDS")
+        self._on_after_change(affected, "DIALOG_OPTIONS", [self._payload.option_row_index])
+
+    def undo(self) -> None:
+        if self._snapshot is None:
+            return
+        revert_dialog_option_edit(self._db, self._snapshot)
+        affected: list[str] = ["DIALOG_OPTIONS"]
+        if self._snapshot.inserted_phrase_count > 0 or self._snapshot.previous_phrases:
+            affected.append("PHRASES")
+        if self._snapshot.inserted_sound_count > 0:
+            affected.append("SOUNDS")
+        self._on_after_change(affected, "DIALOG_OPTIONS", [self._snapshot.option_row_index])

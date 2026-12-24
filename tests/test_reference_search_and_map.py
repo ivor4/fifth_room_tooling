@@ -28,7 +28,7 @@ from fifth_room_tooling.services.action_quick_create_service import (
     ACTION_TYPE_EARN_ITEM,
     ACTION_TYPE_EVENT,
     ACTION_TYPE_SPAWN,
-    ACTION_TYPE_TRIGGER_ANIMATION,
+    ACTION_TYPE_TRIGGER_ITEM_ANIMATION,
     build_event_action,
     build_item_despawn_action,
     build_item_obtain_action,
@@ -605,7 +605,7 @@ def test_quick_action_builders_defaults_naming_and_suffixes(sample_workbook_path
 
     anim = build_item_trigger_animation_action(db, "ITEM_BOX", "ANIMATION_TRIGGER_TALK_ONE")
     assert anim.action_id == "ACTION_BOX_ANIMATE_TALK_ONE"
-    assert anim.action_type == ACTION_TYPE_TRIGGER_ANIMATION
+    assert anim.action_type == ACTION_TYPE_TRIGGER_ITEM_ANIMATION
     assert anim.target_item == "ITEM_BOX"
     assert anim.trigger_animation == "ANIMATION_TRIGGER_TALK_ONE"
     insert_row(db, "actions", anim)
@@ -634,9 +634,7 @@ def test_mainwindow_context_menu_event_and_item_quick_actions(qt_app: QApplicati
         # 2. New event EVENT_DOOR_UNLOCKED -> both Set & Reset enabled; triggering creates Actions
         insert_row(db, "events", Event(index=0, event_id="EVENT_DOOR_UNLOCKED"))
         window.select_table("EVENTS")
-        ev_new_row = next(
-            i for i, e in enumerate(db.events) if e.event_id == "EVENT_DOOR_UNLOCKED"
-        )
+        ev_new_row = next(i for i, e in enumerate(db.events) if e.event_id == "EVENT_DOOR_UNLOCKED")
         proxy_ev_new = window._proxy_model.mapFromSource(window.table_model.index(ev_new_row, 1))
         menu_ev_new = window.build_context_menu_for_index(proxy_ev_new)
         act_set = next(a for a in menu_ev_new.actions() if "Crear acción de set" in a.text())
@@ -696,7 +694,9 @@ def test_mainwindow_context_menu_event_and_item_quick_actions(qt_app: QApplicati
         # Trigger Spawn & TriggerAnimation -> creates Actions before ACTION_LAST
         next(a for a in menu_box.actions() if "Spawn (ITEM_BOX)" in a.text()).trigger()
         qt_app.processEvents()
-        next(a for a in trig_submenu.actions() if a.text() == "ANIMATION_TRIGGER_TALK_ONE").trigger()
+        next(
+            a for a in trig_submenu.actions() if a.text() == "ANIMATION_TRIGGER_TALK_ONE"
+        ).trigger()
         qt_app.processEvents()
         assert any(
             a.action_id == "ACTION_BOX_SPAWN"
@@ -706,7 +706,7 @@ def test_mainwindow_context_menu_event_and_item_quick_actions(qt_app: QApplicati
         )
         assert any(
             a.action_id == "ACTION_BOX_ANIMATE_TALK_ONE"
-            and a.action_type == ACTION_TYPE_TRIGGER_ANIMATION
+            and a.action_type == ACTION_TYPE_TRIGGER_ITEM_ANIMATION
             and a.target_item == "ITEM_BOX"
             and a.trigger_animation == "ANIMATION_TRIGGER_TALK_ONE"
             for a in db.actions
@@ -718,9 +718,7 @@ def test_mainwindow_context_menu_event_and_item_quick_actions(qt_app: QApplicati
         proxy_box_pick = window._proxy_model.mapFromSource(window.table_model.index(box_row, 1))
         menu_box_pick = window.build_context_menu_for_index(proxy_box_pick)
         spawn_after = next(a for a in menu_box_pick.actions() if "Spawn (ITEM_BOX)" in a.text())
-        obtain_act = next(
-            a for a in menu_box_pick.actions() if "ObtainItem (ITEM_BOX)" in a.text()
-        )
+        obtain_act = next(a for a in menu_box_pick.actions() if "ObtainItem (ITEM_BOX)" in a.text())
         assert not spawn_after.isEnabled()
         assert obtain_act.isEnabled()
 

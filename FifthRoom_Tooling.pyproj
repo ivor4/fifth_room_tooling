@@ -32,6 +32,7 @@
     <Compile Include="src\fifth_room_tooling\io\errors.py" />
     <Compile Include="src\fifth_room_tooling\io\excel_reader.py" />
     <Compile Include="src\fifth_room_tooling\io\__init__.py" />
+    <Compile Include="src\fifth_room_tooling\services\action_quick_create_service.py" />
     <Compile Include="src\fifth_room_tooling\services\database_service.py" />
     <Compile Include="src\fifth_room_tooling\services\navigation_service.py" />
     <Compile Include="src\fifth_room_tooling\services\reference_graph_service.py" />
@@ -83,6 +84,7 @@
     <Content Include="src\fifth_room_tooling\io\__pycache__\errors.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\io\__pycache__\excel_reader.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\io\__pycache__\__init__.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\services\__pycache__\action_quick_create_service.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\services\__pycache__\database_service.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\services\__pycache__\navigation_service.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\services\__pycache__\reference_graph_service.cpython-313.pyc" />

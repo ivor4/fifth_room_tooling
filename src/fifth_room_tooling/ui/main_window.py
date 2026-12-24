@@ -1,5 +1,6 @@
 """Main PySide6 desktop window for Fifth Room Tooling."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,7 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from fifth_room_tooling.config import AppConfig, get_default_config
-from fifth_room_tooling.domain.models import Action, GameDatabase
+from fifth_room_tooling.domain.models import Action, GameDatabase, Sound
 from fifth_room_tooling.domain.types import ValidationIssue, ValidationSeverity
 from fifth_room_tooling.io.csv_exporter import CsvExportSummary
 from fifth_room_tooling.services.action_quick_create_service import (
@@ -53,6 +54,7 @@ from fifth_room_tooling.services.action_quick_create_service import (
     build_item_obtain_action,
     build_item_spawn_action,
     build_item_trigger_animation_action,
+    build_sound_action,
     get_animation_trigger_ids,
     has_event_action,
     has_item_action,
@@ -62,6 +64,12 @@ from fifth_room_tooling.services.database_service import (
     LoadResult,
     compute_insert_position,
     validate_database,
+)
+from fifth_room_tooling.services.dialog_option_service import (
+    DialogOptionEditPayload,
+    build_associated_sound,
+    derive_associated_sound_id,
+    sound_exists,
 )
 from fifth_room_tooling.services.navigation_service import (
     NavigationHistory,
@@ -92,8 +100,14 @@ from fifth_room_tooling.services.row_clipboard_service import (
     build_rows_from_clipboard,
     serialize_rows,
 )
-from fifth_room_tooling.ui.commands import DeleteRowsCommand, InsertRowsCommand
+from fifth_room_tooling.ui.commands import (
+    ApplyDialogOptionEditCommand,
+    CreateAssociatedSoundCommand,
+    DeleteRowsCommand,
+    InsertRowsCommand,
+)
 from fifth_room_tooling.ui.delegates import TypedComboBoxDelegate
+from fifth_room_tooling.ui.dialog_option_editor import DialogOptionEditorDialog
 from fifth_room_tooling.ui.list_editor_dialog import ReferenceListEditorDialog
 from fifth_room_tooling.ui.models import (
     COLUMN_LIST_OPTIONS_ROLE,
@@ -601,8 +615,8 @@ class MainWindow(QMainWindow):
             if page is None:
                 continue
             needs_structural = (
-                (table_key == source_table_key and structural) or table_key in derived_struct
-            )
+                table_key == source_table_key and structural
+            ) or table_key in derived_struct
             if table_key == current_key:
                 if needs_structural:
                     page.model.refresh()
@@ -709,9 +723,7 @@ class MainWindow(QMainWindow):
 
         fwd_target = self._nav_history.peek_forward()
         if fwd_target is not None:
-            self._act_nav_forward.setToolTip(
-                f"Adelante a {fwd_target.format_label()} (Alt+Right)"
-            )
+            self._act_nav_forward.setToolTip(f"Adelante a {fwd_target.format_label()} (Alt+Right)")
         else:
             self._act_nav_forward.setToolTip("Adelante (Alt+Right)")
 
@@ -882,9 +894,7 @@ class MainWindow(QMainWindow):
                 f"({summary.total_rows} filas) en '{output_dir}'."
             )
             if summary.has_errors:
-                err_lines = "\n".join(
-                    f"• {tbl}: {msg}" for tbl, msg in summary.errors.items()
-                )
+                err_lines = "\n".join(f"• {tbl}: {msg}" for tbl, msg in summary.errors.items())
                 status_msg = f"{base_msg} Con {len(summary.errors)} error(es)."
                 self._set_busy(False, status_msg)
                 if show_summary_dialog:
@@ -1172,6 +1182,23 @@ class MainWindow(QMainWindow):
         if highlight_rows:
             self._select_source_rows(highlight_rows)
 
+    def _on_multi_table_command_applied(
+        self,
+        affected_tables: Sequence[str],
+        focus_table: str,
+        highlight_rows: list[int],
+    ) -> None:
+        self._reference_graph_index = None
+        for table_key in affected_tables:
+            self.invalidate_affected_table_caches(table_key, structural=True)
+        if self._current_spec is None or self._current_spec.key != focus_table:
+            self.select_table(focus_table)
+        self._refresh_sidebar_counts()
+        self._update_table_header()
+        self.revalidate()
+        if highlight_rows:
+            self._select_source_rows(highlight_rows)
+
     def _active_column_bindings(self) -> list[ColumnBinding]:
         return [
             ColumnBinding(header=col.header, getter=col.getter, setter=col.setter)
@@ -1188,9 +1215,7 @@ class MainWindow(QMainWindow):
             return False
 
         row_objects = [
-            row_obj
-            for pos in source_rows
-            if (row_obj := self._table_model.row_at(pos)) is not None
+            row_obj for pos in source_rows if (row_obj := self._table_model.row_at(pos)) is not None
         ]
         if not row_objects:
             return False
@@ -1451,9 +1476,7 @@ class MainWindow(QMainWindow):
         map_win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         map_win.navigate_requested.connect(self.navigate_to_entity)
         map_win.find_references_requested.connect(self.search_references_for)
-        map_win.destroyed.connect(
-            lambda _obj=None, w=map_win: self._on_reference_map_closed(w)
-        )
+        map_win.destroyed.connect(lambda _obj=None, w=map_win: self._on_reference_map_closed(w))
         self._reference_map_windows.append(map_win)
         map_win.show()
         map_win.raise_()
@@ -1501,16 +1524,26 @@ class MainWindow(QMainWindow):
         """Build the context menu for a table cell, including references and map actions."""
         menu = QMenu(self)
 
-        if (
-            self._database is not None
-            and self._current_spec is not None
-            and proxy_idx.isValid()
-        ):
+        if self._database is not None and self._current_spec is not None and proxy_idx.isValid():
             src_idx = self._proxy_model.mapToSource(proxy_idx)
             col_header = self._table_model.column_header(src_idx.column())
             cell_text = str(self._table_model.data(src_idx, Qt.ItemDataRole.DisplayRole) or "")
 
             added_top_section = False
+            if self._current_spec.key == "DIALOG_OPTIONS" and 0 <= src_idx.row() < len(
+                self._database.dialog_options
+            ):
+                dialog_opt = self._database.dialog_options[src_idx.row()]
+                if dialog_opt.option_id.strip() and not is_sentinel_id(dialog_opt.option_id):
+                    option_row_idx = src_idx.row()
+                    edit_dialog_action = menu.addAction(
+                        f"Editar diálogo / frases ({dialog_opt.option_id})..."
+                    )
+                    edit_dialog_action.triggered.connect(
+                        lambda _checked=False, r=option_row_idx: self.open_dialog_option_editor(r)
+                    )
+                    added_top_section = True
+
             list_options = self._table_model.data(src_idx, COLUMN_LIST_OPTIONS_ROLE)
             if isinstance(list_options, list) and (
                 self._table_model.flags(src_idx) & Qt.ItemFlag.ItemIsEditable
@@ -1552,9 +1585,7 @@ class MainWindow(QMainWindow):
                             action.setEnabled(False)
                     added_top_section = True
 
-            cell_entities, row_entity = self._resolve_searchable_context_entities(
-                src_idx, targets
-            )
+            cell_entities, row_entity = self._resolve_searchable_context_entities(src_idx, targets)
             if cell_entities or row_entity is not None:
                 if added_top_section:
                     menu.addSeparator()
@@ -1614,15 +1645,39 @@ class MainWindow(QMainWindow):
                     *cell_entities,
                     *([row_entity] if row_entity is not None else []),
                 )
-                if entity.table_key in ("EVENTS", "ITEMS")
+                if entity.table_key in ("EVENTS", "ITEMS", "SOUNDS")
                 and not is_sentinel_id(entity.entity_id)
             ]
-            if quick_entities:
+            has_phrase_sound_option = (
+                self._current_spec.key == "PHRASES"
+                and 0 <= src_idx.row() < len(self._database.phrases)
+                and bool(self._database.phrases[src_idx.row()].phrase_id.strip())
+                and not is_sentinel_id(self._database.phrases[src_idx.row()].phrase_id)
+            )
+            if quick_entities or has_phrase_sound_option:
                 if added_top_section:
                     menu.addSeparator()
+                if has_phrase_sound_option:
+                    phrase_row_idx = src_idx.row()
+                    phrase_obj = self._database.phrases[phrase_row_idx]
+                    derived_sid = derive_associated_sound_id(phrase_obj.phrase_id)
+                    exists = sound_exists(self._database, derived_sid)
+                    assoc_label = (
+                        f"Create associated sound ({derived_sid}) (ya existe)"
+                        if exists
+                        else f"Create associated sound ({derived_sid})"
+                    )
+                    act_assoc = menu.addAction(assoc_label)
+                    act_assoc.setEnabled(not exists)
+                    if not exists:
+                        act_assoc.triggered.connect(
+                            lambda _checked=False, r=phrase_row_idx: (
+                                self.create_associated_sound_for_phrase(r)
+                            )
+                        )
                 if len(quick_entities) == 1:
                     self._populate_quick_action_menu(menu, quick_entities[0])
-                else:
+                elif len(quick_entities) > 1:
                     for entity in quick_entities:
                         sub = menu.addMenu(f"Crear acción para {entity.entity_id}")
                         self._populate_quick_action_menu(sub, entity)
@@ -1664,6 +1719,72 @@ class MainWindow(QMainWindow):
         self._undo_stack.push(cmd)
         self.statusBar().showMessage(f"Acción creada en ACTIONS: {new_action.action_id}.")
         return new_action
+
+    def create_associated_sound_for_phrase(self, phrase_row_index: int) -> Sound | None:
+        """Create a default Sound (`PHRASE_X_1` -> `SOUND_X_1`) and link it to `phrase`."""
+        if self._database is None or not (0 <= phrase_row_index < len(self._database.phrases)):
+            return None
+        phrase = self._database.phrases[phrase_row_index]
+        pid = phrase.phrase_id.strip()
+        if not pid or is_sentinel_id(pid):
+            return None
+        derived_sid = derive_associated_sound_id(pid)
+        if sound_exists(self._database, derived_sid):
+            self.statusBar().showMessage(f"El sonido '{derived_sid}' ya existe en SOUNDS.")
+            return None
+        new_sound = build_associated_sound(pid)
+        cmd = CreateAssociatedSoundCommand(
+            db=self._database,
+            phrase_row_index=phrase_row_index,
+            new_sound=new_sound,
+            on_after_change=self._on_multi_table_command_applied,
+        )
+        self._undo_stack.push(cmd)
+        self.statusBar().showMessage(
+            f"Sonido creado en SOUNDS y vinculado a {pid}: {new_sound.sound_id}."
+        )
+        return new_sound
+
+    def apply_dialog_option_edit_payload(
+        self,
+        option_id: str,
+        payload: DialogOptionEditPayload,
+    ) -> bool:
+        """Commit a DialogOptionEditPayload onto the database as one atomic undoable command."""
+        if self._database is None:
+            return False
+        cmd = ApplyDialogOptionEditCommand(
+            db=self._database,
+            option_id=option_id,
+            payload=payload,
+            on_after_change=self._on_multi_table_command_applied,
+        )
+        self._undo_stack.push(cmd)
+        self.statusBar().showMessage(
+            f"Dialog Option '{option_id}' actualizada "
+            f"(+{len(payload.new_phrases)} frase(s), +{len(payload.new_sounds)} sonido(s))."
+        )
+        return True
+
+    def open_dialog_option_editor(self, option_row_index: int) -> bool:
+        """Open the interactive DialogOptionEditorDialog for `option_row_index`."""
+        if self._database is None or not (
+            0 <= option_row_index < len(self._database.dialog_options)
+        ):
+            return False
+        option = self._database.dialog_options[option_row_index]
+        dialog = DialogOptionEditorDialog(
+            self._database,
+            option_row_index,
+            theme_tokens=self._theme_tokens,
+            parent=self,
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            return self.apply_dialog_option_edit_payload(
+                option.option_id,
+                dialog.build_payload(),
+            )
+        return False
 
     def _populate_quick_action_menu(self, target_menu: QMenu, entity: EntityKey) -> None:
         if self._database is None:
@@ -1766,13 +1887,22 @@ class MainWindow(QMainWindow):
                 for trig_id in trigger_ids:
                     act_trig = trig_menu.addAction(trig_id)
                     act_trig.triggered.connect(
-                        lambda _checked=False, iid=item_id, tid=trig_id: (
-                            self.create_quick_action(
-                                build_item_trigger_animation_action(db, iid, tid),
-                                f"Crear acción TriggerAnimation ({tid}) para {iid}",
-                            )
+                        lambda _checked=False, iid=item_id, tid=trig_id: self.create_quick_action(
+                            build_item_trigger_animation_action(db, iid, tid),
+                            f"Crear acción TriggerAnimation ({tid}) para {iid}",
                         )
                     )
+            return
+
+        if entity.table_key == "SOUNDS":
+            sound_id = entity.entity_id
+            act_sound = target_menu.addAction(f"Create sound Action ({sound_id})")
+            act_sound.triggered.connect(
+                lambda _checked=False, sid=sound_id: self.create_quick_action(
+                    build_sound_action(db, sid),
+                    f"Crear acción de sonido para {sid}",
+                )
+            )
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._close_all_reference_tools()
@@ -1860,4 +1990,3 @@ class MainWindow(QMainWindow):
         )
         self._nav_history.visit(dest)
         self._apply_navigation_location(dest)
-

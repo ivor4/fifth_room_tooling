@@ -176,6 +176,24 @@ class SearchableComboBox(QComboBox):
         self.apply_search_query(text)
         self.show_searchable_popup(reset_filter=False)
 
+    def add_catalog_option(self, option: str) -> None:
+        """Append a newly created catalog ID to this combobox and its search completer."""
+        cleaned = option.strip()
+        if not cleaned or cleaned in self._options:
+            return
+        self._options.append(cleaned)
+        self.addItem(cleaned, cleaned)
+        self._source_model.setStringList(self._options)
+
+    def set_current_value(self, value: str) -> None:
+        """Select `value` if present in items, otherwise display it in the line edit."""
+        cleaned = value.strip()
+        idx = self.findData(cleaned, Qt.ItemDataRole.UserRole)
+        if idx >= 0:
+            self.setCurrentIndex(idx)
+        else:
+            self.setEditText(cleaned)
+
     def _on_completion_activated(self, value: str) -> None:
         matched = self.findData(value, Qt.ItemDataRole.UserRole)
         if matched >= 0:
