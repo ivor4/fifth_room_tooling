@@ -41,9 +41,23 @@ from PySide6.QtWidgets import (
 )
 
 from fifth_room_tooling.config import AppConfig, get_default_config
-from fifth_room_tooling.domain.models import GameDatabase
+from fifth_room_tooling.domain.models import Action, GameDatabase
 from fifth_room_tooling.domain.types import ValidationIssue, ValidationSeverity
 from fifth_room_tooling.io.csv_exporter import CsvExportSummary
+from fifth_room_tooling.services.action_quick_create_service import (
+    ACTION_TYPE_DESPAWN,
+    ACTION_TYPE_EARN_ITEM,
+    ACTION_TYPE_SPAWN,
+    build_event_action,
+    build_item_despawn_action,
+    build_item_obtain_action,
+    build_item_spawn_action,
+    build_item_trigger_animation_action,
+    get_animation_trigger_ids,
+    has_event_action,
+    has_item_action,
+    is_item_pickable,
+)
 from fifth_room_tooling.services.database_service import (
     LoadResult,
     compute_insert_position,
@@ -60,6 +74,7 @@ from fifth_room_tooling.services.reference_graph_service import (
     ReferenceUsage,
     find_references_to,
     is_referencable_table,
+    is_sentinel_id,
     normalize_entity_key,
 )
 from fifth_room_tooling.services.reference_service import (
@@ -1593,6 +1608,26 @@ class MainWindow(QMainWindow):
                         )
                 added_top_section = True
 
+            quick_entities = [
+                entity
+                for entity in (
+                    *cell_entities,
+                    *([row_entity] if row_entity is not None else []),
+                )
+                if entity.table_key in ("EVENTS", "ITEMS")
+                and not is_sentinel_id(entity.entity_id)
+            ]
+            if quick_entities:
+                if added_top_section:
+                    menu.addSeparator()
+                if len(quick_entities) == 1:
+                    self._populate_quick_action_menu(menu, quick_entities[0])
+                else:
+                    for entity in quick_entities:
+                        sub = menu.addMenu(f"Crear acción para {entity.entity_id}")
+                        self._populate_quick_action_menu(sub, entity)
+                added_top_section = True
+
             if added_top_section:
                 menu.addSeparator()
 
@@ -1602,6 +1637,142 @@ class MainWindow(QMainWindow):
         menu.addAction(self._act_add_row)
         menu.addAction(self._act_del_row)
         return menu
+
+    def create_quick_action(
+        self,
+        new_action: Action,
+        description: str | None = None,
+    ) -> Action | None:
+        """Insert a quick-created Action before ACTION_LAST via the undo stack."""
+        if self._database is None:
+            return None
+        insert_pos = compute_insert_position(
+            self._database,
+            "actions",
+            None,
+            before_last_sentinel=True,
+        )
+        cmd = InsertRowsCommand(
+            db=self._database,
+            table_key="ACTIONS",
+            table_attr="actions",
+            position=insert_pos,
+            rows_to_insert=[new_action],
+            on_after_change=self._on_rows_command_applied,
+            description=description or f"Crear acción {new_action.action_id}",
+        )
+        self._undo_stack.push(cmd)
+        self.statusBar().showMessage(f"Acción creada en ACTIONS: {new_action.action_id}.")
+        return new_action
+
+    def _populate_quick_action_menu(self, target_menu: QMenu, entity: EntityKey) -> None:
+        if self._database is None:
+            return
+        db = self._database
+
+        if entity.table_key == "EVENTS":
+            event_id = entity.entity_id
+            set_exists = has_event_action(db, event_id, negated=False)
+            set_label = (
+                f"Crear acción de set ({event_id}) (ya existe)"
+                if set_exists
+                else f"Crear acción de set ({event_id})"
+            )
+            act_set = target_menu.addAction(set_label)
+            act_set.setEnabled(not set_exists)
+            if not set_exists:
+                act_set.triggered.connect(
+                    lambda _checked=False, eid=event_id: self.create_quick_action(
+                        build_event_action(db, eid, negated=False),
+                        f"Crear acción de set para {eid}",
+                    )
+                )
+
+            reset_exists = has_event_action(db, event_id, negated=True)
+            reset_label = (
+                f"Crear acción de reset ({event_id}) (ya existe)"
+                if reset_exists
+                else f"Crear acción de reset ({event_id})"
+            )
+            act_reset = target_menu.addAction(reset_label)
+            act_reset.setEnabled(not reset_exists)
+            if not reset_exists:
+                act_reset.triggered.connect(
+                    lambda _checked=False, eid=event_id: self.create_quick_action(
+                        build_event_action(db, eid, negated=True),
+                        f"Crear acción de reset para {eid}",
+                    )
+                )
+            return
+
+        if entity.table_key == "ITEMS":
+            item_id = entity.entity_id
+
+            spawn_exists = has_item_action(db, item_id, ACTION_TYPE_SPAWN)
+            spawn_label = (
+                f"Crear acción: Spawn ({item_id}) (ya existe)"
+                if spawn_exists
+                else f"Crear acción: Spawn ({item_id})"
+            )
+            act_spawn = target_menu.addAction(spawn_label)
+            act_spawn.setEnabled(not spawn_exists)
+            if not spawn_exists:
+                act_spawn.triggered.connect(
+                    lambda _checked=False, iid=item_id: self.create_quick_action(
+                        build_item_spawn_action(db, iid),
+                        f"Crear acción Spawn para {iid}",
+                    )
+                )
+
+            despawn_exists = has_item_action(db, item_id, ACTION_TYPE_DESPAWN)
+            despawn_label = (
+                f"Crear acción: Despawn ({item_id}) (ya existe)"
+                if despawn_exists
+                else f"Crear acción: Despawn ({item_id})"
+            )
+            act_despawn = target_menu.addAction(despawn_label)
+            act_despawn.setEnabled(not despawn_exists)
+            if not despawn_exists:
+                act_despawn.triggered.connect(
+                    lambda _checked=False, iid=item_id: self.create_quick_action(
+                        build_item_despawn_action(db, iid),
+                        f"Crear acción Despawn para {iid}",
+                    )
+                )
+
+            if is_item_pickable(db, item_id):
+                obtain_exists = has_item_action(db, item_id, ACTION_TYPE_EARN_ITEM)
+                obtain_label = (
+                    f"Crear acción: ObtainItem ({item_id}) (ya existe)"
+                    if obtain_exists
+                    else f"Crear acción: ObtainItem ({item_id})"
+                )
+                act_obtain = target_menu.addAction(obtain_label)
+                act_obtain.setEnabled(not obtain_exists)
+                if not obtain_exists:
+                    act_obtain.triggered.connect(
+                        lambda _checked=False, iid=item_id: self.create_quick_action(
+                            build_item_obtain_action(db, iid),
+                            f"Crear acción ObtainItem para {iid}",
+                        )
+                    )
+
+            trig_menu = target_menu.addMenu(f"Crear acción: TriggerAnimation ({item_id})")
+            trigger_ids = get_animation_trigger_ids(db)
+            if not trigger_ids:
+                empty_act = trig_menu.addAction("(Sin ANIMATION_TRIGGER_ID definidos)")
+                empty_act.setEnabled(False)
+            else:
+                for trig_id in trigger_ids:
+                    act_trig = trig_menu.addAction(trig_id)
+                    act_trig.triggered.connect(
+                        lambda _checked=False, iid=item_id, tid=trig_id: (
+                            self.create_quick_action(
+                                build_item_trigger_animation_action(db, iid, tid),
+                                f"Crear acción TriggerAnimation ({tid}) para {iid}",
+                            )
+                        )
+                    )
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._close_all_reference_tools()

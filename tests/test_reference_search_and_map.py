@@ -14,6 +14,7 @@ from fifth_room_tooling.config import DEFAULT_SAMPLES_DIR
 from fifth_room_tooling.domain.models import (
     Action,
     ActionCondition,
+    Event,
     GameDatabase,
     Item,
     Phrase,
@@ -22,9 +23,26 @@ from fifth_room_tooling.domain.models import (
     Sprite,
 )
 from fifth_room_tooling.domain.types import EventRef, NullableBool
-from fifth_room_tooling.services.database_service import load_from_excel
+from fifth_room_tooling.services.action_quick_create_service import (
+    ACTION_TYPE_DESPAWN,
+    ACTION_TYPE_EARN_ITEM,
+    ACTION_TYPE_EVENT,
+    ACTION_TYPE_SPAWN,
+    ACTION_TYPE_TRIGGER_ANIMATION,
+    build_event_action,
+    build_item_despawn_action,
+    build_item_obtain_action,
+    build_item_spawn_action,
+    build_item_trigger_animation_action,
+    has_event_action,
+    has_item_action,
+    make_unique_action_id,
+)
+from fifth_room_tooling.services.database_service import insert_row, load_from_excel
 from fifth_room_tooling.services.reference_graph_service import (
     _REFERENCE_FIELD_SPECS,
+    DEFAULT_DISABLED_GRAPH_TABLES,
+    GRAPH_EXCLUDED_TABLES,
     EntityKey,
     ReferenceGraphIndex,
     ReferenceGraphSession,
@@ -264,7 +282,14 @@ def test_graph_session_loads_degrees_1_and_2_expands_on_demand_and_never_repeats
     db = _build_chain_database()
     index = ReferenceGraphIndex(db)
     root = EntityKey("ROOMS", "ROOM_A")
-    session = ReferenceGraphSession(index, root, initial_depth=2, include_sentinels=False)
+    # Explicitly pass disabled_tables=() to test pure 5-degree traversal across PHRASES & SOUNDS
+    session = ReferenceGraphSession(
+        index,
+        root,
+        initial_depth=2,
+        include_sentinels=False,
+        disabled_tables=(),
+    )
 
     # Degree 0: ROOM_A; Degree 1: ITEM_A, ITEM_B; Degree 2: COND_A (via both ITEM_A & ITEM_B)
     expected_initial = {
@@ -297,6 +322,58 @@ def test_graph_session_loads_degrees_1_and_2_expands_on_demand_and_never_repeats
     assert len(session.loaded_nodes) == len(set(session.loaded_nodes)) == 8
     # Sentinels like ITEM_NONE were NOT pulled in
     assert EntityKey("ITEMS", "ITEM_NONE") not in session.loaded_nodes
+
+
+def test_graph_excludes_catalog_tables_and_defaults_disabled_types(
+    sample_workbook_path: Path,
+) -> None:
+    db = load_from_excel(sample_workbook_path).database
+    index = ReferenceGraphIndex(db)
+
+    expected_excluded = {
+        "ITEM_FAMILY_TYPES",
+        "ACTION_TYPES",
+        "INTERACTIONS",
+        "MOMENT_TYPES",
+        "ANIMATION_TRIGGERS",
+    }
+    assert expected_excluded == GRAPH_EXCLUDED_TABLES
+
+    expected_default_disabled = {
+        "SOUNDS",
+        "SPRITES",
+        "CHARACTER_TYPES",
+        "NAMES",
+        "PHRASES",
+    }
+    assert expected_default_disabled == DEFAULT_DISABLED_GRAPH_TABLES
+
+    # Even with all user-toggles enabled and sentinels included, excluded tables never appear
+    item_box = EntityKey("ITEMS", "ITEM_BOX")
+    session_all = ReferenceGraphSession(
+        index,
+        item_box,
+        initial_depth=2,
+        include_sentinels=True,
+        disabled_tables=(),
+    )
+    session_all.expand_all()
+    loaded_tables = {node.table_key for node in session_all.loaded_nodes}
+    assert loaded_tables.isdisjoint(GRAPH_EXCLUDED_TABLES)
+
+    # Reverse reference search ('Find All References') still works for excluded catalog tables
+    family_id = next(it.family_type for it in db.items if it.item_id == "ITEM_BOX")
+    family_refs = find_references_to(db, "ITEM_FAMILY_TYPES", family_id)
+    assert any(r.source_table == "ITEMS" and r.source_id == "ITEM_BOX" for r in family_refs)
+
+    # Default session keeps SOUNDS, SPRITES, CHARACTER_TYPES, NAMES, PHRASES disabled
+    default_session = ReferenceGraphSession(index, item_box, initial_depth=2)
+    default_session.expand_all()
+    default_tables = {node.table_key for node in default_session.loaded_nodes}
+    assert default_tables.isdisjoint(DEFAULT_DISABLED_GRAPH_TABLES)
+    # Yet available_component_tables still exposes them for the interactive legend
+    assert "SPRITES" in default_session.available_component_tables()
+    assert "NAMES" in default_session.available_component_tables()
 
 
 def test_mainwindow_find_all_references_context_menu_tab_and_double_click_navigation(
@@ -371,6 +448,13 @@ def test_reference_map_window_colors_zoom_on_demand_expand_load_all_and_navigati
         assert len(map_win.node_items) == 4
         assert EntityKey("ACTIONS", "ACTION_A") not in map_win.node_items
 
+        # PHRASES & SOUNDS appear in the legend but are disabled by default
+        dots = map_win.legend_dot_buttons()
+        assert "PHRASES" in dots and "SOUNDS" in dots
+        assert not map_win.is_table_filter_enabled("PHRASES")
+        assert not map_win.is_table_filter_enabled("SOUNDS")
+        assert map_win.is_table_filter_enabled("ROOMS")
+
         # Color schema: distinct colors for ROOMS, ITEMS, ACTIONS
         assert get_table_node_color("ROOMS") != get_table_node_color("ITEMS")
         assert get_table_node_color("ROOMS") != get_table_node_color("ACTIONS")
@@ -382,8 +466,17 @@ def test_reference_map_window_colors_zoom_on_demand_expand_load_all_and_navigati
         map_win.handle_node_click(cond_key)
         qt_app.processEvents()
         assert EntityKey("ACTIONS", "ACTION_A") in map_win.node_items
+        # PHRASES is still disabled by default, so PHRASE_A is not loaded yet
         assert EntityKey("PHRASES", "PHRASE_A") not in map_win.node_items
         assert map_win.node_items[cond_key].unloaded_count == 0
+
+        # Click color dots in legend to enable PHRASES and SOUNDS
+        map_win.legend_dot_buttons()["PHRASES"].click()
+        qt_app.processEvents()
+        map_win.legend_dot_buttons()["SOUNDS"].click()
+        qt_app.processEvents()
+        assert map_win.is_table_filter_enabled("PHRASES")
+        assert map_win.is_table_filter_enabled("SOUNDS")
 
         # Zoom controls work
         before_zoom = map_win.graphics_view.zoom_factor
@@ -397,10 +490,21 @@ def test_reference_map_window_colors_zoom_on_demand_expand_load_all_and_navigati
         qt_app.processEvents()
 
         assert len(map_win.node_items) == 8
-        assert EntityKey("SOUND", "SOUND_A") not in map_win.node_items  # sanity on key spelling
         assert EntityKey("SOUNDS", "SOUND_A") in map_win.node_items
         assert EntityKey("ROOMS", "ROOM_B") in map_win.node_items
         assert not map_win._btn_load_all.isEnabled()
+
+        # Clicking the color dot for SOUNDS disables it and hides SOUND_A
+        map_win.legend_dot_buttons()["SOUNDS"].click()
+        qt_app.processEvents()
+        assert not map_win.is_table_filter_enabled("SOUNDS")
+        assert EntityKey("SOUNDS", "SOUND_A") not in map_win.node_items
+
+        # Re-enabling SOUNDS brings SOUND_A and ROOM_B right back (preserving Load ALL state)
+        map_win.legend_dot_buttons()["SOUNDS"].click()
+        qt_app.processEvents()
+        assert EntityKey("SOUNDS", "SOUND_A") in map_win.node_items
+        assert EntityKey("ROOMS", "ROOM_B") in map_win.node_items
 
         # Same color for ROOM_A and ROOM_B; different color from ACTION_A and ITEM_A
         room_a_color = map_win.node_items[EntityKey("ROOMS", "ROOM_A")].accent_color.name()
@@ -451,5 +555,187 @@ def test_mainwindow_opens_reference_map_from_context_menu_and_navigates_back(
         selected = window._selected_source_rows()
         assert len(selected) == 1
         assert window.database.items[selected[0]].item_id == "ITEM_BOX"
+    finally:
+        window.close()
+
+
+def test_quick_action_builders_defaults_naming_and_suffixes(sample_workbook_path: Path) -> None:
+    db = load_from_excel(sample_workbook_path).database
+
+    # Event set/reset existence on sample fixture (EVENT_BOX_OPENED already has both)
+    assert has_event_action(db, "EVENT_BOX_OPENED", negated=False)
+    assert has_event_action(db, "EVENT_BOX_OPENED", negated=True)
+    assert not has_event_action(db, "EVENT_NEW_FLAG", negated=False)
+    assert not has_event_action(db, "EVENT_NEW_FLAG", negated=True)
+
+    ev_set = build_event_action(db, "EVENT_NEW_FLAG", negated=False)
+    assert ev_set.action_id == "ACTION_NEW_FLAG_SET"
+    assert ev_set.action_type == ACTION_TYPE_EVENT
+    assert ev_set.target_events == [EventRef("EVENT_NEW_FLAG", negated=False)]
+    assert ev_set.target_item == "ITEM_NONE"
+    assert ev_set.target_sprite == "SPRITE_NONE"
+    assert ev_set.trigger_animation == "ANIMATION_TRIGGER_ZERO"
+    assert ev_set.option_bool_nullable_1 is NullableBool.NONE
+    assert ev_set.delay_ms == 0
+
+    ev_reset = build_event_action(db, "EVENT_NEW_FLAG", negated=True)
+    assert ev_reset.action_id == "ACTION_NEW_FLAG_RESET"
+    assert ev_reset.target_events == [EventRef("EVENT_NEW_FLAG", negated=True)]
+
+    # Item actions + automatic suffix when ACTION_ID already exists
+    spawn = build_item_spawn_action(db, "ITEM_BOX")
+    assert spawn.action_id == "ACTION_BOX_SPAWN"
+    assert spawn.action_type == ACTION_TYPE_SPAWN
+    assert spawn.target_item == "ITEM_BOX"
+    assert spawn.target_events == [EventRef("EVENT_NONE")]
+
+    insert_row(db, "actions", spawn)
+    assert has_item_action(db, "ITEM_BOX", ACTION_TYPE_SPAWN)
+    assert make_unique_action_id(db, "ACTION_BOX_SPAWN") == "ACTION_BOX_SPAWN_2"
+
+    despawn = build_item_despawn_action(db, "ITEM_BOX")
+    assert despawn.action_id == "ACTION_BOX_DESPAWN"
+    assert despawn.action_type == ACTION_TYPE_DESPAWN
+    assert despawn.target_item == "ITEM_BOX"
+
+    obtain = build_item_obtain_action(db, "ITEM_BOX")
+    assert obtain.action_id == "ACTION_BOX_OBTAIN"
+    assert obtain.action_type == ACTION_TYPE_EARN_ITEM
+    assert obtain.target_item == "ITEM_BOX"
+
+    anim = build_item_trigger_animation_action(db, "ITEM_BOX", "ANIMATION_TRIGGER_TALK_ONE")
+    assert anim.action_id == "ACTION_BOX_ANIMATE_TALK_ONE"
+    assert anim.action_type == ACTION_TYPE_TRIGGER_ANIMATION
+    assert anim.target_item == "ITEM_BOX"
+    assert anim.trigger_animation == "ANIMATION_TRIGGER_TALK_ONE"
+    insert_row(db, "actions", anim)
+    anim_2 = build_item_trigger_animation_action(db, "ITEM_BOX", "ANIMATION_TRIGGER_TALK_ONE")
+    assert anim_2.action_id == "ACTION_BOX_ANIMATE_TALK_ONE_2"
+
+
+def test_mainwindow_context_menu_event_and_item_quick_actions(qt_app: QApplication) -> None:
+    window = MainWindow()
+    try:
+        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
+        assert window.database is not None
+        db = window.database
+
+        # 1. Existing event EVENT_BOX_OPENED already has Set & Reset -> both disabled
+        window.select_table("EVENTS")
+        ev_box_row = next(i for i, e in enumerate(db.events) if e.event_id == "EVENT_BOX_OPENED")
+        proxy_ev_box = window._proxy_model.mapFromSource(window.table_model.index(ev_box_row, 1))
+        menu_ev_box = window.build_context_menu_for_index(proxy_ev_box)
+        set_disabled = [a for a in menu_ev_box.actions() if "Crear acción de set" in a.text()]
+        reset_disabled = [a for a in menu_ev_box.actions() if "Crear acción de reset" in a.text()]
+        assert len(set_disabled) == 1 and not set_disabled[0].isEnabled()
+        assert len(reset_disabled) == 1 and not reset_disabled[0].isEnabled()
+
+        # 2. New event EVENT_DOOR_UNLOCKED -> both Set & Reset enabled; triggering creates Actions
+        insert_row(db, "events", Event(index=0, event_id="EVENT_DOOR_UNLOCKED"))
+        window.select_table("EVENTS")
+        ev_new_row = next(
+            i for i, e in enumerate(db.events) if e.event_id == "EVENT_DOOR_UNLOCKED"
+        )
+        proxy_ev_new = window._proxy_model.mapFromSource(window.table_model.index(ev_new_row, 1))
+        menu_ev_new = window.build_context_menu_for_index(proxy_ev_new)
+        act_set = next(a for a in menu_ev_new.actions() if "Crear acción de set" in a.text())
+        act_reset = next(a for a in menu_ev_new.actions() if "Crear acción de reset" in a.text())
+        assert act_set.isEnabled() and act_reset.isEnabled()
+
+        act_set.trigger()
+        qt_app.processEvents()
+        assert any(
+            a.action_id == "ACTION_DOOR_UNLOCKED_SET"
+            and a.action_type == ACTION_TYPE_EVENT
+            and a.target_events == [EventRef("EVENT_DOOR_UNLOCKED", negated=False)]
+            for a in db.actions
+        )
+        assert db.actions[-1].action_id == "ACTION_LAST"
+
+        # Now Set is disabled while Reset stays enabled
+        window.select_table("EVENTS")
+        proxy_ev_new = window._proxy_model.mapFromSource(window.table_model.index(ev_new_row, 1))
+        menu_after_set = window.build_context_menu_for_index(proxy_ev_new)
+        act_set_after = next(
+            a for a in menu_after_set.actions() if "Crear acción de set" in a.text()
+        )
+        act_reset_after = next(
+            a for a in menu_after_set.actions() if "Crear acción de reset" in a.text()
+        )
+        assert not act_set_after.isEnabled()
+        assert act_reset_after.isEnabled()
+
+        act_reset_after.trigger()
+        qt_app.processEvents()
+        assert any(
+            a.action_id == "ACTION_DOOR_UNLOCKED_RESET"
+            and a.action_type == ACTION_TYPE_EVENT
+            and a.target_events == [EventRef("EVENT_DOOR_UNLOCKED", negated=True)]
+            for a in db.actions
+        )
+
+        # 3. Item ITEM_BOX (initially non-pickable) -> Spawn, Despawn, TriggerAnimation; NO Obtain
+        window.select_table("ITEMS")
+        box_row = next(i for i, it in enumerate(db.items) if it.item_id == "ITEM_BOX")
+        db.items[box_row].pickable = False
+        proxy_box = window._proxy_model.mapFromSource(window.table_model.index(box_row, 1))
+        menu_box = window.build_context_menu_for_index(proxy_box)
+        assert any("Spawn (ITEM_BOX)" in a.text() and a.isEnabled() for a in menu_box.actions())
+        assert any("Despawn (ITEM_BOX)" in a.text() and a.isEnabled() for a in menu_box.actions())
+        assert not any("ObtainItem" in a.text() for a in menu_box.actions())
+
+        # TriggerAnimation submenu lists all ANIMATION_TRIGGER_IDs
+        trig_action = next(a for a in menu_box.actions() if "TriggerAnimation" in a.text())
+        trig_submenu = trig_action.menu()
+        assert trig_submenu is not None
+        submenu_labels = [a.text() for a in trig_submenu.actions()]
+        assert "ANIMATION_TRIGGER_ZERO" in submenu_labels
+        assert "ANIMATION_TRIGGER_TALK_ONE" in submenu_labels
+
+        # Trigger Spawn & TriggerAnimation -> creates Actions before ACTION_LAST
+        next(a for a in menu_box.actions() if "Spawn (ITEM_BOX)" in a.text()).trigger()
+        qt_app.processEvents()
+        next(a for a in trig_submenu.actions() if a.text() == "ANIMATION_TRIGGER_TALK_ONE").trigger()
+        qt_app.processEvents()
+        assert any(
+            a.action_id == "ACTION_BOX_SPAWN"
+            and a.action_type == ACTION_TYPE_SPAWN
+            and a.target_item == "ITEM_BOX"
+            for a in db.actions
+        )
+        assert any(
+            a.action_id == "ACTION_BOX_ANIMATE_TALK_ONE"
+            and a.action_type == ACTION_TYPE_TRIGGER_ANIMATION
+            and a.target_item == "ITEM_BOX"
+            and a.trigger_animation == "ANIMATION_TRIGGER_TALK_ONE"
+            for a in db.actions
+        )
+
+        # 4. Make ITEM_BOX pickable -> ObtainItem now appears enabled; Spawn is disabled
+        db.items[box_row].pickable = True
+        window.select_table("ITEMS")
+        proxy_box_pick = window._proxy_model.mapFromSource(window.table_model.index(box_row, 1))
+        menu_box_pick = window.build_context_menu_for_index(proxy_box_pick)
+        spawn_after = next(a for a in menu_box_pick.actions() if "Spawn (ITEM_BOX)" in a.text())
+        obtain_act = next(
+            a for a in menu_box_pick.actions() if "ObtainItem (ITEM_BOX)" in a.text()
+        )
+        assert not spawn_after.isEnabled()
+        assert obtain_act.isEnabled()
+
+        obtain_act.trigger()
+        qt_app.processEvents()
+        assert any(
+            a.action_id == "ACTION_BOX_OBTAIN"
+            and a.action_type == ACTION_TYPE_EARN_ITEM
+            and a.target_item == "ITEM_BOX"
+            for a in db.actions
+        )
+
+        # Undo removes the last quick-created action cleanly
+        window.undo_stack.undo()
+        qt_app.processEvents()
+        assert not any(a.action_id == "ACTION_BOX_OBTAIN" for a in db.actions)
     finally:
         window.close()

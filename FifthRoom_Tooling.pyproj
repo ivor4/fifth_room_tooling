@@ -34,6 +34,7 @@
     <Compile Include="src\fifth_room_tooling\io\__init__.py" />
     <Compile Include="src\fifth_room_tooling\services\database_service.py" />
     <Compile Include="src\fifth_room_tooling\services\navigation_service.py" />
+    <Compile Include="src\fifth_room_tooling\services\reference_graph_service.py" />
     <Compile Include="src\fifth_room_tooling\services\reference_service.py" />
     <Compile Include="src\fifth_room_tooling\services\row_clipboard_service.py" />
     <Compile Include="src\fifth_room_tooling\services\__init__.py" />
@@ -43,6 +44,8 @@
     <Compile Include="src\fifth_room_tooling\ui\list_editor_dialog.py" />
     <Compile Include="src\fifth_room_tooling\ui\main_window.py" />
     <Compile Include="src\fifth_room_tooling\ui\models.py" />
+    <Compile Include="src\fifth_room_tooling\ui\reference_map_window.py" />
+    <Compile Include="src\fifth_room_tooling\ui\reference_results_tab.py" />
     <Compile Include="src\fifth_room_tooling\ui\table_specs.py" />
     <Compile Include="src\fifth_room_tooling\ui\theme.py" />
     <Compile Include="src\fifth_room_tooling\ui\workers.py" />
@@ -82,6 +85,7 @@
     <Content Include="src\fifth_room_tooling\io\__pycache__\__init__.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\services\__pycache__\database_service.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\services\__pycache__\navigation_service.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\services\__pycache__\reference_graph_service.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\services\__pycache__\reference_service.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\services\__pycache__\row_clipboard_service.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\services\__pycache__\__init__.cpython-313.pyc" />
@@ -91,6 +95,8 @@
     <Content Include="src\fifth_room_tooling\ui\__pycache__\list_editor_dialog.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\ui\__pycache__\main_window.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\ui\__pycache__\models.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\reference_map_window.cpython-313.pyc" />
+    <Content Include="src\fifth_room_tooling\ui\__pycache__\reference_results_tab.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\ui\__pycache__\table_specs.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\ui\__pycache__\theme.cpython-313.pyc" />
     <Content Include="src\fifth_room_tooling\ui\__pycache__\workers.cpython-313.pyc" />

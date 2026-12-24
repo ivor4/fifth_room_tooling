@@ -15,6 +15,28 @@ from fifth_room_tooling.services.reference_service import (
 
 _SENTINEL_SUFFIXES: tuple[str, ...] = ("_NONE", "_LAST", "_ZERO", "_ANY")
 
+# Tables permanently excluded from the 2D Reference Map (still supported in Find All References)
+GRAPH_EXCLUDED_TABLES: frozenset[str] = frozenset(
+    {
+        "ITEM_FAMILY_TYPES",
+        "ACTION_TYPES",
+        "INTERACTIONS",
+        "MOMENT_TYPES",
+        "ANIMATION_TRIGGERS",
+    }
+)
+
+# Tables disabled by default in the 2D Reference Map (user can toggle them on/off from the legend)
+DEFAULT_DISABLED_GRAPH_TABLES: frozenset[str] = frozenset(
+    {
+        "SOUNDS",
+        "SPRITES",
+        "CHARACTER_TYPES",
+        "NAMES",
+        "PHRASES",
+    }
+)
+
 
 @dataclass(frozen=True)
 class EntityKey:
@@ -83,6 +105,7 @@ class _ReferenceFieldSpec:
     target_table: str
     is_list: bool = False
     is_event_ref: bool = False
+    include_in_graph: bool = True
 
 
 def canonical_table_key(table_key: str) -> str:
@@ -116,7 +139,13 @@ _REFERENCE_FIELD_SPECS: tuple[_ReferenceFieldSpec, ...] = (
     # ITEMS
     _ReferenceFieldSpec("ITEMS", "items", "item_id", "Name", "name_id", "NAMES"),
     _ReferenceFieldSpec(
-        "ITEMS", "items", "item_id", "FamilyType", "family_type", "ITEM_FAMILY_TYPES"
+        "ITEMS",
+        "items",
+        "item_id",
+        "FamilyType",
+        "family_type",
+        "ITEM_FAMILY_TYPES",
+        include_in_graph=False,
     ),
     _ReferenceFieldSpec(
         "ITEMS", "items", "item_id", "Sprites", "sprite_ids", "SPRITES", is_list=True
@@ -287,12 +316,8 @@ _REFERENCE_FIELD_SPECS: tuple[_ReferenceFieldSpec, ...] = (
         is_list=True,
     ),
     # ACTIONS
-    _ReferenceFieldSpec(
-        "ACTIONS", "actions", "action_id", "Type", "action_type", "ACTION_TYPES"
-    ),
-    _ReferenceFieldSpec(
-        "ACTIONS", "actions", "action_id", "TargetItem", "target_item", "ITEMS"
-    ),
+    _ReferenceFieldSpec("ACTIONS", "actions", "action_id", "Type", "action_type", "ACTION_TYPES"),
+    _ReferenceFieldSpec("ACTIONS", "actions", "action_id", "TargetItem", "target_item", "ITEMS"),
     _ReferenceFieldSpec(
         "ACTIONS", "actions", "action_id", "TargetSprite", "target_sprite", "SPRITES"
     ),
@@ -358,12 +383,8 @@ _REFERENCE_FIELD_SPECS: tuple[_ReferenceFieldSpec, ...] = (
         "target_animation",
         "ANIMATIONS",
     ),
-    _ReferenceFieldSpec(
-        "ACTIONS", "actions", "action_id", "TargetSound", "target_sound", "SOUNDS"
-    ),
-    _ReferenceFieldSpec(
-        "ACTIONS", "actions", "action_id", "TargetScene", "target_scene", "ROOMS"
-    ),
+    _ReferenceFieldSpec("ACTIONS", "actions", "action_id", "TargetSound", "target_sound", "SOUNDS"),
+    _ReferenceFieldSpec("ACTIONS", "actions", "action_id", "TargetScene", "target_scene", "ROOMS"),
     _ReferenceFieldSpec(
         "ACTIONS",
         "actions",
@@ -514,9 +535,7 @@ _REFERENCE_FIELD_SPECS: tuple[_ReferenceFieldSpec, ...] = (
     _ReferenceFieldSpec(
         "MEMENTOS", "mementos", "memento_id", "Parent", "parent_id", "MEMENTO_PARENTS"
     ),
-    _ReferenceFieldSpec(
-        "MEMENTOS", "mementos", "memento_id", "Phrase", "phrase_id", "PHRASES"
-    ),
+    _ReferenceFieldSpec("MEMENTOS", "mementos", "memento_id", "Phrase", "phrase_id", "PHRASES"),
 )
 
 
@@ -688,6 +707,12 @@ class ReferenceGraphIndex:
                     continue
                 src_key = EntityKey(source_table, src_id)
                 for spec in specs:
+                    if (
+                        not spec.include_in_graph
+                        or spec.target_table in GRAPH_EXCLUDED_TABLES
+                        or spec.source_table in GRAPH_EXCLUDED_TABLES
+                    ):
+                        continue
                     for target_id, _raw_token in _extract_field_tokens(row, spec):
                         if not target_id:
                             continue
@@ -722,17 +747,17 @@ class ReferenceGraphIndex:
         *,
         include_sentinels: bool = False,
         allowed_sentinels: frozenset[EntityKey] = frozenset(),
+        disabled_tables: frozenset[str] = frozenset(),
     ) -> list[GraphEdge]:
-        """Return all incoming and outgoing edges touching `key`, optionally filtering sentinels."""
+        """Return incoming/outgoing edges touching `key`, respecting sentinel & table filters."""
         edges: list[GraphEdge] = []
         for edge in (*self._incoming.get(key, ()), *self._outgoing.get(key, ())):
             other = edge.source if edge.target == key else edge.target
-            if (
-                not include_sentinels
-                and other not in allowed_sentinels
-                and is_sentinel_id(other.entity_id)
-            ):
-                continue
+            if other not in allowed_sentinels:
+                if other.table_key in disabled_tables:
+                    continue
+                if not include_sentinels and is_sentinel_id(other.entity_id):
+                    continue
             edges.append(edge)
         return edges
 
@@ -742,6 +767,7 @@ class ReferenceGraphIndex:
         *,
         include_sentinels: bool = False,
         allowed_sentinels: frozenset[EntityKey] = frozenset(),
+        disabled_tables: frozenset[str] = frozenset(),
     ) -> list[EntityKey]:
         """Return deduplicated neighbor EntityKeys (both incoming and outgoing)."""
         seen: set[EntityKey] = set()
@@ -750,6 +776,7 @@ class ReferenceGraphIndex:
             key,
             include_sentinels=include_sentinels,
             allowed_sentinels=allowed_sentinels,
+            disabled_tables=disabled_tables,
         ):
             other = edge.source if edge.target == key else edge.target
             if other not in seen:
@@ -763,7 +790,8 @@ class ReferenceGraphSession:
 
     Starts by loading degrees 0..`initial_depth` (default: 0, 1, 2) around `root`,
     then allows expanding individual nodes on demand or loading the entire connected
-    component at once (`expand_all`).
+    component at once (`expand_all`). Table types in `disabled_tables` can be toggled
+    dynamically (defaulting to `DEFAULT_DISABLED_GRAPH_TABLES`).
     """
 
     def __init__(
@@ -773,14 +801,24 @@ class ReferenceGraphSession:
         *,
         initial_depth: int = 2,
         include_sentinels: bool = False,
+        disabled_tables: Iterable[str] | None = None,
     ) -> None:
         self._index = index
         self._root = normalize_entity_key(root.table_key, root.entity_id)
+        self._initial_depth = initial_depth
         self._include_sentinels = include_sentinels
+        self._disabled_tables: set[str] = (
+            set(DEFAULT_DISABLED_GRAPH_TABLES)
+            if disabled_tables is None
+            else {canonical_table_key(t) for t in disabled_tables}
+        )
         self._loaded_degrees: dict[EntityKey, int] = {}
         self._loaded_parents: dict[EntityKey, EntityKey | None] = {}
         self._loaded_edges: dict[tuple[EntityKey, EntityKey], GraphEdge] = {}
+        self._expanded_anchors: list[tuple[EntityKey, int]] = []
+        self._all_loaded_mode: bool = False
         self._cached_component_size: int | None = None
+        self._cached_available_tables: frozenset[str] | None = None
         self.reset(initial_depth=initial_depth)
 
     @property
@@ -797,6 +835,56 @@ class ReferenceGraphSession:
     def include_sentinels(self) -> bool:
         """Return True if *_NONE / *_LAST / *_ZERO / *_ANY sentinels are included."""
         return self._include_sentinels
+
+    @property
+    def disabled_tables(self) -> frozenset[str]:
+        """Return the currently disabled table keys in this graph session."""
+        return frozenset(self._disabled_tables)
+
+    def is_table_enabled(self, table_key: str) -> bool:
+        """Return True if `table_key` is currently enabled in this graph session."""
+        return canonical_table_key(table_key) not in self._disabled_tables
+
+    def set_table_enabled(self, table_key: str, enabled: bool) -> None:
+        """Enable or disable a table type and rebuild the active graph view consistently."""
+        canonical = canonical_table_key(table_key)
+        if canonical in GRAPH_EXCLUDED_TABLES:
+            return
+        if enabled:
+            self._disabled_tables.discard(canonical)
+        else:
+            self._disabled_tables.add(canonical)
+        self._cached_component_size = None
+        self._rebuild_preserving_expansion()
+
+    def toggle_table(self, table_key: str) -> bool:
+        """Toggle visibility of `table_key` in the graph and return its new enabled state."""
+        new_state = not self.is_table_enabled(table_key)
+        self.set_table_enabled(table_key, new_state)
+        return new_state
+
+    def available_component_tables(self) -> frozenset[str]:
+        """Return all table keys reachable in `root`'s unfiltered component (for the legend)."""
+        if self._cached_available_tables is not None:
+            return self._cached_available_tables
+        visited: set[EntityKey] = {self._root}
+        queue: deque[EntityKey] = deque([self._root])
+        allowed = self._allowed_sentinels()
+        tables: set[str] = {self._root.table_key}
+        while queue:
+            current = queue.popleft()
+            for nbr in self._index.neighbors(
+                current,
+                include_sentinels=self._include_sentinels,
+                allowed_sentinels=allowed,
+                disabled_tables=frozenset(),
+            ):
+                if nbr not in visited:
+                    visited.add(nbr)
+                    tables.add(nbr.table_key)
+                    queue.append(nbr)
+        self._cached_available_tables = frozenset(tables)
+        return self._cached_available_tables
 
     @property
     def loaded_nodes(self) -> tuple[EntityKey, ...]:
@@ -831,10 +919,17 @@ class ReferenceGraphSession:
         """Update sentinel filtering and rebuild the initial degree 0..`initial_depth` graph."""
         self._include_sentinels = include_sentinels
         self._cached_component_size = None
+        self._cached_available_tables = None
         self.reset(initial_depth=initial_depth)
 
     def reset(self, *, initial_depth: int = 2) -> ExpansionDelta:
         """Reset to `root` and load elements up to `initial_depth` degrees."""
+        self._initial_depth = initial_depth
+        self._expanded_anchors.clear()
+        self._all_loaded_mode = False
+        return self._reset_loaded_state(initial_depth=initial_depth)
+
+    def _reset_loaded_state(self, *, initial_depth: int) -> ExpansionDelta:
         self._loaded_degrees.clear()
         self._loaded_parents.clear()
         self._loaded_edges.clear()
@@ -851,6 +946,15 @@ class ReferenceGraphSession:
             added_edges=tuple(added_edges),
         )
 
+    def _rebuild_preserving_expansion(self) -> None:
+        self._reset_loaded_state(initial_depth=self._initial_depth)
+        if self._all_loaded_mode:
+            self._expand_from_frontier(list(self._loaded_degrees.keys()), max_steps=None)
+            return
+        for anchor_key, depth in self._expanded_anchors:
+            if anchor_key in self._loaded_degrees:
+                self._expand_from_frontier([anchor_key], max_steps=depth)
+
     def _allowed_sentinels(self) -> frozenset[EntityKey]:
         return frozenset({self._root})
 
@@ -862,6 +966,7 @@ class ReferenceGraphSession:
             key,
             include_sentinels=self._include_sentinels,
             allowed_sentinels=self._allowed_sentinels(),
+            disabled_tables=frozenset(self._disabled_tables),
         )
         return sum(1 for nbr in neighbors if nbr not in self._loaded_degrees)
 
@@ -870,18 +975,20 @@ class ReferenceGraphSession:
         return self.unloaded_neighbor_count(key) > 0
 
     def total_component_node_count(self) -> int:
-        """Return total unique nodes reachable in the full connected component of `root`."""
+        """Return total unique nodes reachable in the active filtered component of `root`."""
         if self._cached_component_size is not None:
             return self._cached_component_size
         visited: set[EntityKey] = {self._root}
         queue: deque[EntityKey] = deque([self._root])
         allowed = self._allowed_sentinels()
+        disabled = frozenset(self._disabled_tables)
         while queue:
             current = queue.popleft()
             for nbr in self._index.neighbors(
                 current,
                 include_sentinels=self._include_sentinels,
                 allowed_sentinels=allowed,
+                disabled_tables=disabled,
             ):
                 if nbr not in visited:
                     visited.add(nbr)
@@ -890,17 +997,19 @@ class ReferenceGraphSession:
         return self._cached_component_size
 
     def is_fully_loaded(self) -> bool:
-        """Return True when every node in `root`'s connected component is loaded."""
+        """Return True when every node in `root`'s active connected component is loaded."""
         return len(self._loaded_degrees) >= self.total_component_node_count()
 
     def expand_node(self, key: EntityKey, *, depth: int = 1) -> ExpansionDelta:
         """Load `depth` additional degree(s) of neighbors starting from `key`."""
         if key not in self._loaded_degrees or depth <= 0:
             return ExpansionDelta(added_nodes=(), added_edges=())
+        self._expanded_anchors.append((key, depth))
         return self._expand_from_frontier([key], max_steps=depth)
 
     def expand_all(self) -> ExpansionDelta:
         """Load all remaining degrees of relationship in the entire connected component."""
+        self._all_loaded_mode = True
         return self._expand_from_frontier(list(self._loaded_degrees.keys()), max_steps=None)
 
     def _expand_from_frontier(
@@ -910,6 +1019,7 @@ class ReferenceGraphSession:
         max_steps: int | None,
     ) -> ExpansionDelta:
         allowed = self._allowed_sentinels()
+        disabled = frozenset(self._disabled_tables)
         queue: deque[tuple[EntityKey, int]] = deque()
         queued: set[EntityKey] = set()
         for seed in seeds:
@@ -929,6 +1039,7 @@ class ReferenceGraphSession:
                 current,
                 include_sentinels=self._include_sentinels,
                 allowed_sentinels=allowed,
+                disabled_tables=disabled,
             ):
                 other = edge.source if edge.target == current else edge.target
                 if other not in self._loaded_degrees:
@@ -949,6 +1060,7 @@ class ReferenceGraphSession:
                 node,
                 include_sentinels=self._include_sentinels,
                 allowed_sentinels=allowed,
+                disabled_tables=disabled,
             ):
                 if edge.source in self._loaded_degrees and edge.target in self._loaded_degrees:
                     pair = (edge.source, edge.target)

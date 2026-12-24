@@ -702,6 +702,7 @@ class ReferenceMapWindow(QMainWindow):
         )
         self._node_items: dict[EntityKey, ReferenceNodeItem] = {}
         self._edge_items: dict[tuple[EntityKey, EntityKey], ReferenceEdgeItem] = {}
+        self._legend_dot_buttons: dict[str, QPushButton] = {}
         self._selected_key: EntityKey | None = self._session.root
 
         self.setWindowTitle(f"Mapa de referencias — {self._session.root.format_label()}")
@@ -735,6 +736,22 @@ class ReferenceMapWindow(QMainWindow):
         """Expose the rendered directed edges map."""
         return dict(self._edge_items)
 
+    def legend_dot_buttons(self) -> dict[str, QPushButton]:
+        """Expose clickable color-dot buttons in the legend keyed by table name."""
+        return dict(self._legend_dot_buttons)
+
+    def is_table_filter_enabled(self, table_key: str) -> bool:
+        """Return True if `table_key` is currently enabled in this Reference Map."""
+        return self._session.is_table_enabled(table_key)
+
+    def toggle_table_filter(self, table_key: str) -> bool:
+        """Toggle a table type on/off in the graph map and refresh the scene."""
+        new_state = self._session.toggle_table(table_key)
+        if self._selected_key not in self._session.loaded_nodes:
+            self._selected_key = self._session.root
+        self._rebuild_scene_from_session(fit=True)
+        return new_state
+
     def set_theme_tokens(self, tokens: ThemeTokens) -> None:
         """Update canvas, node, and edge colors when MainWindow switches theme."""
         self._theme_tokens = tokens
@@ -743,6 +760,7 @@ class ReferenceMapWindow(QMainWindow):
             node_item.set_theme_tokens(tokens)
         for edge_item in self._edge_items.values():
             edge_item.set_theme_tokens(tokens)
+        self._update_legend()
 
     def _build_toolbar(self) -> None:
         toolbar = QToolBar("Mapa de referencias", self)
@@ -850,6 +868,11 @@ class ReferenceMapWindow(QMainWindow):
         legend_title.setObjectName("sectionTitleLabel")
         side_layout.addWidget(legend_title)
 
+        legend_hint = QLabel("Clic en la bola de color para activar/desactivar", side_panel)
+        legend_hint.setObjectName("tableInfoLabel")
+        legend_hint.setWordWrap(True)
+        side_layout.addWidget(legend_hint)
+
         legend_scroll = QScrollArea(side_panel)
         legend_scroll.setWidgetResizable(True)
         legend_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -897,6 +920,7 @@ class ReferenceMapWindow(QMainWindow):
             new_root,
             initial_depth=2,
             include_sentinels=self._chk_sentinels.isChecked(),
+            disabled_tables=self._session.disabled_tables,
         )
         self._selected_key = self._session.root
         self.setWindowTitle(f"Mapa de referencias — {self._session.root.format_label()}")
@@ -1219,26 +1243,68 @@ class ReferenceMapWindow(QMainWindow):
             widget = item.widget() if item is not None else None
             if widget is not None:
                 widget.deleteLater()
+        self._legend_dot_buttons.clear()
 
         counts: dict[str, int] = {}
         for key in self._session.loaded_nodes:
             counts[key.table_key] = counts.get(key.table_key, 0) + 1
 
-        for table_key, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        legend_tables = sorted(
+            self._session.available_component_tables() | set(counts.keys())
+        )
+        for table_key in legend_tables:
+            enabled = self._session.is_table_enabled(table_key)
+            count = counts.get(table_key, 0)
+            color_hex = get_table_node_color(table_key)
+
             row_widget = QWidget(self._legend_container)
             row_layout = QHBoxLayout(row_widget)
             row_layout.setContentsMargins(2, 2, 2, 2)
             row_layout.setSpacing(8)
 
-            swatch = QLabel(row_widget)
-            swatch.setFixedSize(12, 12)
-            color_hex = get_table_node_color(table_key)
-            swatch.setStyleSheet(
-                f"background-color: {color_hex}; border-radius: 6px; border: none;"
+            dot_btn = QPushButton("", row_widget)
+            dot_btn.setFixedSize(16, 16)
+            dot_btn.setCheckable(True)
+            dot_btn.setChecked(enabled)
+            dot_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            dot_btn.setToolTip(
+                f"Clic para desactivar {table_key}"
+                if enabled
+                else f"Clic para activar {table_key}"
             )
-            row_layout.addWidget(swatch)
+            if enabled:
+                dot_btn.setStyleSheet(
+                    f"QPushButton {{ background-color: {color_hex}; "
+                    f"border: 2px solid {color_hex}; border-radius: 8px; padding: 0px; }}"
+                    f"QPushButton:hover {{ border-color: {self._theme_tokens.text_primary}; }}"
+                )
+            else:
+                dot_btn.setStyleSheet(
+                    f"QPushButton {{ background-color: transparent; "
+                    f"border: 2px solid {color_hex}; border-radius: 8px; padding: 0px; }}"
+                    f"QPushButton:hover {{ background-color: {self._theme_tokens.elevated_bg}; }}"
+                )
+            dot_btn.clicked.connect(
+                lambda _checked=False, tk=table_key: self.toggle_table_filter(tk)
+            )
+            self._legend_dot_buttons[table_key] = dot_btn
+            row_layout.addWidget(dot_btn)
 
-            lbl = QLabel(f"{table_key} ({count})", row_widget)
+            if enabled:
+                text = f"{table_key} ({count})"
+                lbl_style = f"color: {self._theme_tokens.text_primary};"
+            elif count > 0:
+                text = f"{table_key} ({count}, oculto)"
+                lbl_style = (
+                    f"color: {self._theme_tokens.text_muted}; text-decoration: line-through;"
+                )
+            else:
+                text = f"{table_key} (oculto)"
+                lbl_style = (
+                    f"color: {self._theme_tokens.text_muted}; text-decoration: line-through;"
+                )
+            lbl = QLabel(text, row_widget)
+            lbl.setStyleSheet(lbl_style)
             row_layout.addWidget(lbl)
             row_layout.addStretch()
             self._legend_layout.addWidget(row_widget)

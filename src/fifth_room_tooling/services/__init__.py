@@ -1,5 +1,22 @@
 """Application use cases orchestrating domain models and I/O adapters."""
 
+from fifth_room_tooling.services.action_quick_create_service import (
+    ACTION_TYPE_DESPAWN,
+    ACTION_TYPE_EARN_ITEM,
+    ACTION_TYPE_EVENT,
+    ACTION_TYPE_SPAWN,
+    ACTION_TYPE_TRIGGER_ANIMATION,
+    build_event_action,
+    build_item_despawn_action,
+    build_item_obtain_action,
+    build_item_spawn_action,
+    build_item_trigger_animation_action,
+    get_animation_trigger_ids,
+    has_event_action,
+    has_item_action,
+    is_item_pickable,
+    make_unique_action_id,
+)
 from fifth_room_tooling.services.database_service import (
     EDITABLE_TABLE_ATTRS,
     LoadResult,
@@ -12,6 +29,8 @@ from fifth_room_tooling.services.database_service import (
     validate_database,
 )
 from fifth_room_tooling.services.reference_graph_service import (
+    DEFAULT_DISABLED_GRAPH_TABLES,
+    GRAPH_EXCLUDED_TABLES,
     EntityKey,
     ExpansionDelta,
     GraphEdge,
@@ -26,7 +45,14 @@ from fifth_room_tooling.services.reference_graph_service import (
 )
 
 __all__ = [
+    "ACTION_TYPE_DESPAWN",
+    "ACTION_TYPE_EARN_ITEM",
+    "ACTION_TYPE_EVENT",
+    "ACTION_TYPE_SPAWN",
+    "ACTION_TYPE_TRIGGER_ANIMATION",
+    "DEFAULT_DISABLED_GRAPH_TABLES",
     "EDITABLE_TABLE_ATTRS",
+    "GRAPH_EXCLUDED_TABLES",
     "EntityKey",
     "ExpansionDelta",
     "GraphEdge",
@@ -34,15 +60,25 @@ __all__ = [
     "ReferenceGraphIndex",
     "ReferenceGraphSession",
     "ReferenceUsage",
+    "build_event_action",
+    "build_item_despawn_action",
+    "build_item_obtain_action",
+    "build_item_spawn_action",
+    "build_item_trigger_animation_action",
     "delete_row",
     "export_to_csv_dir",
     "find_outgoing_references",
     "find_references_to",
+    "get_animation_trigger_ids",
+    "has_event_action",
+    "has_item_action",
     "insert_row",
+    "is_item_pickable",
     "is_referencable_table",
     "is_sentinel_id",
     "load_from_csv_dir",
     "load_from_excel",
+    "make_unique_action_id",
     "normalize_entity_key",
     "update_row",
     "validate_database",
