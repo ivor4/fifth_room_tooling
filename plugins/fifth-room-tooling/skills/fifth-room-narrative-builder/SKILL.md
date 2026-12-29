@@ -14,7 +14,7 @@ Usa esta skill cuando el usuario pida crear una pieza completa de gameplay o nar
 
 Sigue exactamente este orden para no romper claves foráneas:
 1. **`NAMES`**: crea `NAME_<CLAVE>` con `Name_English` y `Name_Spanish`.
-2. **`SPRITES`** *(si el sprite no existe aún)*: verifica con `list_rows("SPRITES", search=...)` y crea `SPRITE_<CLAVE>` con su `PATH` y `ATLAS`.
+2. **`SPRITES`** *(si el sprite no existe aún)*: verifica con `list_rows("SPRITES", search=...)` y crea `SPRITE_<CLAVE>` con su `PATH` y `ATLAS` (para ítems recogibles suele usarse `ATLAS: "SPRITE_ATLAS_PICKABLE_0"`).
 3. **`ITEMS`**: crea `ITEM_<CLAVE>` enlazando `Name`, `FamilyType`, `Sprites`, `DefaultSprite`, `PICKABLE`, `SpritePickable` (si es recogible) y `ActionConditions: ["COND_OK"]` temporalmente.
 4. **`EVENTS` + `ACTIONS`**:
    - Crea los `EVENT_<CLAVE>` necesarios en `EVENTS`.
@@ -26,6 +26,8 @@ Sigue exactamente este orden para no romper claves foráneas:
 7. **Validar**: ejecuta `validate_database()` y enfoca el nuevo ítem con `select_table("ITEMS", row_id="ITEM_<CLAVE>")`.
 
 ## Receta 2: Crear un diálogo completo con frases y sonidos
+
+> **Diálogo simple (1 frase, p. ej. observar un ítem)**: no crees filas en `DIALOG_OPTIONS` ni `DIALOGS`. Crea únicamente la fila en `PHRASES` y una acción en `ACTIONS` con `Type: "ACTION_TYPE_START_DIALOGUE"`, `TargetDialogue: "DIALOG_SIMPLE"`, `TargetDialogueOption: "DIALOG_OPTION_NONE"` y `TargetPhrase: "PHRASE_<CLAVE>"`.
 
 1. Verifica los `Talkers` existentes en `ITEMS` (el orden en `DIALOGS.Talkers` define `TalkerIndex`: `0`, `1`, `2`...).
 2. **`SOUNDS`** *(opcional)*: para cada frase `PHRASE_<BLOQUE>_<N>` que necesite voz, crea `SOUND_<BLOQUE>_<N>` con `Effect: "EFFECT_NONE"` y `PATH: "SOUND_<BLOQUE>_<N>"`.
