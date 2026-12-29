@@ -8,7 +8,6 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from openpyxl import load_workbook
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -38,10 +37,10 @@ def test_main_window_loads_sample_edits_validates_and_exports_csv(
     qt_app: QApplication,
     tmp_path: Path,
 ) -> None:
-    sample_file = DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx"
+    sample_dir = DEFAULT_SAMPLES_DIR / "minimal_valid_csv"
     window = MainWindow()
     try:
-        window.open_excel_file(sample_file)
+        window.open_csv_directory(sample_dir)
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
 
         assert window.database is not None
@@ -106,15 +105,12 @@ def test_main_window_loads_sample_edits_validates_and_exports_csv(
         window.close()
 
 
-def test_main_window_reports_readable_error_on_invalid_workbook(
+def test_main_window_reports_readable_error_on_invalid_csv_directory(
     qt_app: QApplication,
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    wb = load_workbook(sample_workbook_path)
-    del wb["SPRITES"]
-    wb.save(sample_workbook_path)
-    wb.close()
+    (sample_csv_dir / "SPRITES.csv").unlink()
 
     shown_errors: list[tuple[str, str]] = []
 
@@ -126,12 +122,12 @@ def test_main_window_reports_readable_error_on_invalid_workbook(
 
     window = MainWindow()
     try:
-        window.open_excel_file(sample_workbook_path)
+        window.open_csv_directory(sample_csv_dir)
         _wait_until(qt_app, lambda: len(shown_errors) == 1 and not window._active_workers)
 
         assert window.database is None
         title, message = shown_errors[0]
-        assert "Excel" in title
+        assert "CSV" in title
         assert "SPRITES" in message
     finally:
         window.close()

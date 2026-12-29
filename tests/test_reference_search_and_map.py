@@ -38,7 +38,7 @@ from fifth_room_tooling.services.action_quick_create_service import (
     has_item_action,
     make_unique_action_id,
 )
-from fifth_room_tooling.services.database_service import insert_row, load_from_excel
+from fifth_room_tooling.services.database_service import insert_row, load_from_csv_dir
 from fifth_room_tooling.services.reference_graph_service import (
     _REFERENCE_FIELD_SPECS,
     DEFAULT_DISABLED_GRAPH_TABLES,
@@ -241,9 +241,9 @@ def test_reference_field_specs_cover_all_editable_fk_rules() -> None:
 
 
 def test_find_references_to_finds_all_referencing_tables_including_negated_events(
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
 
     # SPRITE_BOX_CLOSED referenced by ITEMS (Sprites & DefaultSprite)
     sprite_refs = find_references_to(db, "SPRITES", "SPRITE_BOX_CLOSED")
@@ -325,9 +325,9 @@ def test_graph_session_loads_degrees_1_and_2_expands_on_demand_and_never_repeats
 
 
 def test_graph_excludes_catalog_tables_and_defaults_disabled_types(
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
     index = ReferenceGraphIndex(db)
 
     expected_excluded = {
@@ -381,7 +381,7 @@ def test_mainwindow_find_all_references_context_menu_tab_and_double_click_naviga
 ) -> None:
     window = MainWindow()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
 
@@ -524,7 +524,7 @@ def test_mainwindow_opens_reference_map_from_context_menu_and_navigates_back(
 ) -> None:
     window = MainWindow()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
 
@@ -559,8 +559,8 @@ def test_mainwindow_opens_reference_map_from_context_menu_and_navigates_back(
         window.close()
 
 
-def test_quick_action_builders_defaults_naming_and_suffixes(sample_workbook_path: Path) -> None:
-    db = load_from_excel(sample_workbook_path).database
+def test_quick_action_builders_defaults_naming_and_suffixes(sample_csv_dir: Path) -> None:
+    db = load_from_csv_dir(sample_csv_dir).database
 
     # Event set/reset existence on sample fixture (EVENT_BOX_OPENED already has both)
     assert has_event_action(db, "EVENT_BOX_OPENED", negated=False)
@@ -616,7 +616,7 @@ def test_quick_action_builders_defaults_naming_and_suffixes(sample_workbook_path
 def test_mainwindow_context_menu_event_and_item_quick_actions(qt_app: QApplication) -> None:
     window = MainWindow()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
         db = window.database

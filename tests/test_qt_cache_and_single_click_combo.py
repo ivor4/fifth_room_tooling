@@ -40,7 +40,7 @@ def _wait_until(app: QApplication, predicate: Callable[[], bool], timeout_s: flo
 def test_qt_table_elements_are_cached_across_navigations(qt_app: QApplication) -> None:
     window = MainWindow()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
 
@@ -123,7 +123,7 @@ def test_mutations_renew_only_affected_table_caches(qt_app: QApplication) -> Non
 
     window = MainWindow()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
 
@@ -202,7 +202,7 @@ def test_single_click_opens_searchable_combobox_popup_for_sprite_sound_item(
     window = MainWindow()
     window.show()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
         qt_app.processEvents()

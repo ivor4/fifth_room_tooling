@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QComboBox, QStyleOptionViewItem, QWidget
 
 from fifth_room_tooling.domain.types import VARMAP_MODULE_ACCESS_VALUES
-from fifth_room_tooling.services.database_service import load_from_excel, validate_database
+from fifth_room_tooling.services.database_service import load_from_csv_dir, validate_database
 from fifth_room_tooling.services.reference_service import (
     get_column_options,
     is_cell_value_valid,
@@ -28,9 +28,9 @@ def qt_app() -> QApplication:
 
 
 def test_varmap_domain_validation_flags_invalid_module_access(
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
     assert validate_database(db).is_valid
 
     # Allowed VARMAP values pass domain validation
@@ -50,8 +50,8 @@ def test_varmap_domain_validation_flags_invalid_module_access(
     )
 
 
-def test_reference_service_catalog_options_and_validation(sample_workbook_path: Path) -> None:
-    db = load_from_excel(sample_workbook_path).database
+def test_reference_service_catalog_options_and_validation(sample_csv_dir: Path) -> None:
+    db = load_from_csv_dir(sample_csv_dir).database
 
     # VARMAP module columns are restricted strictly to the 5 allowed values and non-searchable
     varmap_opts = get_column_options(db, "VARMAP", "GameMaster")
@@ -81,9 +81,9 @@ def test_reference_service_catalog_options_and_validation(sample_workbook_path: 
 
 def test_varmap_combobox_delegate_and_model_rejection(
     qt_app: QApplication,
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
     model = DatabaseTableModel()
     model.set_table(db, TABLE_SPECS_BY_KEY["VARMAP"])
 
@@ -119,10 +119,10 @@ def test_varmap_combobox_delegate_and_model_rejection(
 
 def test_typed_fk_combobox_preserves_and_flags_legacy_invalid_value(
     qt_app: QApplication,
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
-    # Simulate a legacy invalid sprite loaded from Excel
+    db = load_from_csv_dir(sample_csv_dir).database
+    # Simulate a legacy invalid sprite loaded from CSV
     db.items[2].default_sprite_id = "SPRITE_LEGACY_BROKEN"
 
     model = DatabaseTableModel()

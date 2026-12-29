@@ -1,0 +1,17 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "fifth-room-tooling",
+  "displayName": "Fifth Room Tooling",
+  "version": "0.1.0",
+  "description": "Connect Google Antigravity to the live Fifth Room Tooling desktop editor over localhost MCP (port 17577) to inspect, edit, validate, export CSVs, and regenerate Unity C# game-data files.",
+  "author": {
+    "name": "Fifth Room Team"
+  },
+  "suggestedPrompts": [
+    "Comprueba el estado de Fifth Room Tooling y dime si hay errores de validación.",
+    "Selecciona la tabla ITEMS y muéstrame los ítems recogibles (PICKABLE=TRUE).",
+    "Crea un nuevo ítem completo con su NAME, SPRITE y acción de Spawn, valida la BD y exporta los CSV.",
+    "Busca todas las referencias a EVENT_BOX_OPENED en el proyecto."
+  ]
+}
+

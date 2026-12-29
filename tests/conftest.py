@@ -1,1093 +1,890 @@
-"""Pytest fixtures and synthetic workbook builders for Fifth Room Tooling tests."""
+"""Pytest fixtures and synthetic CSV dataset builders for Fifth Room Tooling tests."""
 
 from pathlib import Path
 
 import pytest
-from openpyxl import Workbook
 
-from fifth_room_tooling.domain.types import DEFAULT_MODULE_NAMES
+from fifth_room_tooling.domain.models import (
+    Action,
+    ActionCondition,
+    Animation,
+    CardGame,
+    CatalogEntry,
+    Decision,
+    DecisionOption,
+    Dialog,
+    DialogOption,
+    Event,
+    GameDatabase,
+    Item,
+    LocalizedName,
+    Memento,
+    MementoParent,
+    Phrase,
+    Prefab,
+    Room,
+    ServiceEntry,
+    Sound,
+    Sprite,
+    UnchainCondition,
+    VarMapEntry,
+)
+from fifth_room_tooling.domain.types import DEFAULT_MODULE_NAMES, EventRef, NullableBool
+from fifth_room_tooling.io.csv_exporter import export_database_to_csv_dir
 
 
-def build_minimal_valid_workbook(target_path: Path) -> Path:
-    """Create a complete, anonymized, valid 17-sheet Fifth Room .xlsx workbook."""
-    wb = Workbook()
-    # Replace default sheet with FN (ignored helper sheet)
-    ws_fn = wb.active
-    assert ws_fn is not None
-    ws_fn.title = "FN"
-    ws_fn.append(["NewItem", "NewName", "Output"])
-    ws_fn.append(["ITEM_SAMPLE", "NAME_SAMPLE", ""])
+def _module_map(values: list[str]) -> dict[str, str]:
+    return dict(zip(DEFAULT_MODULE_NAMES, values, strict=True))
 
-    # 1. VARMAP
-    ws_vm = wb.create_sheet("VARMAP")
-    ws_vm.append(
-        [
-            "N",
-            "ENUM_ID",
-            "TYPE",
-            "SAFE",
-            "ARRAY",
-            "DEFVALUE",
-            "SAVE",
-            "Separator",
-            *DEFAULT_MODULE_NAMES,
-        ]
-    )
-    varmap_rows = [
-        [
-            0,
-            "GAME_OPTIONS",
-            "GameOptionsStruct",
-            0,
-            0,
-            "GameOptionsStruct_Default",
-            "Y",
-            "",
-            "-",
-            "R",
-            "R",
-            "R",
-            "-",
-            "W",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
+
+def build_minimal_valid_database() -> GameDatabase:
+    """Create a complete, anonymized, valid GameDatabase covering all 30 Fifth Room tables."""
+    db = GameDatabase(
+        varmap_modules=list(DEFAULT_MODULE_NAMES),
+        service_modules=list(DEFAULT_MODULE_NAMES),
+        varmap=[
+            VarMapEntry(
+                index=0,
+                enum_id="GAME_OPTIONS",
+                var_type="GameOptionsStruct",
+                safe=0,
+                array_size=0,
+                default_value="GameOptionsStruct_Default",
+                save=True,
+                module_access=_module_map(
+                    ["-", "R", "R", "R", "-", "W", "-", "-", "-", "-", "-"]
+                ),
+            ),
+            VarMapEntry(
+                index=1,
+                enum_id="EVENTS_OCCURRED",
+                var_type="MultiBitFieldStruct",
+                safe=2,
+                array_size=16,
+                default_value="default",
+                save=True,
+                module_access=_module_map(
+                    ["-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "W"]
+                ),
+            ),
+            VarMapEntry(
+                index=2,
+                enum_id="UNLOCKED_MEMENTO",
+                var_type="MultiBitFieldStruct",
+                safe=2,
+                array_size=16,
+                default_value="default",
+                save=True,
+                module_access=_module_map(
+                    ["-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "W"]
+                ),
+            ),
+            VarMapEntry(
+                index=3,
+                enum_id="UNWATCHED_PARENT_MEMENTO",
+                var_type="MultiBitFieldStruct",
+                safe=0,
+                array_size=16,
+                default_value="default",
+                save=True,
+                module_access=_module_map(
+                    ["-", "-", "R", "-", "-", "-", "-", "-", "-", "-", "W"]
+                ),
+            ),
+            VarMapEntry(
+                index=4,
+                enum_id="PICKABLE_ITEM_OWNER",
+                var_type="CharacterType",
+                safe=2,
+                array_size=512,
+                default_value="CharacterType.CHARACTER_NONE",
+                save=True,
+                module_access=_module_map(
+                    ["-", "-", "R", "-", "-", "R E", "-", "-", "W", "-", "-"]
+                ),
+            ),
+            VarMapEntry(
+                index=5,
+                enum_id="PLAYER_ACTUAL_WAYPOINT",
+                var_type="WaypointIdTupleStruct",
+                safe=2,
+                array_size=2,
+                default_value="WaypointIdTuple_Default",
+                save=True,
+                module_access=_module_map(
+                    ["-", "-", "W", "-", "-", "-", "-", "R", "-", "-", "-"]
+                ),
+            ),
+            VarMapEntry(
+                index=6,
+                enum_id="LAST_VARMAP_VAL",
+                var_type="bool",
+                safe=0,
+                array_size=0,
+                default_value="false",
+                save=False,
+                module_access=_module_map(
+                    ["W", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"]
+                ),
+            ),
         ],
-        [
-            1,
-            "EVENTS_OCCURRED",
-            "MultiBitFieldStruct",
-            2,
-            16,
-            "default",
-            "Y",
-            "",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "W",
+        services=[
+            ServiceEntry(
+                index=0,
+                service_id="START_GAME",
+                special_delegate="START_GAME_DELEGATE",
+                service_route="GameMasterClass.StartGameService",
+                description="Starts game",
+                module_access=_module_map(
+                    ["W", "-", "-", "-", "-", "X", "-", "-", "-", "-", "-"]
+                ),
+            ),
+            ServiceEntry(
+                index=1,
+                service_id="LAST_SERVICE",
+                special_delegate="EXIT_GAME_DELEGATE",
+                service_route="GameMasterClass.ExitGameService",
+                description="Last service",
+                module_access=_module_map(
+                    ["W", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"]
+                ),
+            ),
         ],
-        [
-            2,
-            "UNLOCKED_MEMENTO",
-            "MultiBitFieldStruct",
-            2,
-            16,
-            "default",
-            "Y",
-            "",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "W",
+        items=[
+            Item(
+                index=0,
+                item_id="ITEM_NONE",
+                name_id="NAME_NONE",
+                family_type="ITEM_FAMILY_TYPE_NONE",
+                sprite_ids=["SPRITE_NONE"],
+                default_sprite_id="SPRITE_NONE",
+                pickable=False,
+                idea=False,
+                ext_usable=False,
+                sprite_pickable_id="SPRITE_NONE",
+                prefab_id="PREFAB_NONE",
+                is_prefab_detail=False,
+                action_condition_ids=["COND_OK"],
+            ),
+            Item(
+                index=1,
+                item_id="ITEM_PLAYER_MAIN",
+                name_id="NAME_CHAR_MAIN",
+                family_type="ITEM_FAMILY_TYPE_PLAYER",
+                sprite_ids=["SPRITE_MAIN_STEADY"],
+                default_sprite_id="SPRITE_MAIN_STEADY",
+                pickable=False,
+                idea=False,
+                ext_usable=False,
+                sprite_pickable_id="SPRITE_NONE",
+                prefab_id="PREFAB_MAINCHAR",
+                is_prefab_detail=False,
+                action_condition_ids=["COND_OK"],
+            ),
+            Item(
+                index=2,
+                item_id="ITEM_BOX",
+                name_id="NAME_BOX",
+                family_type="ITEM_FAMILY_TYPE_OBJECT",
+                sprite_ids=["SPRITE_BOX_CLOSED", "SPRITE_BOX_OPEN"],
+                default_sprite_id="SPRITE_BOX_CLOSED",
+                pickable=True,
+                idea=False,
+                ext_usable=False,
+                sprite_pickable_id="SPRITE_BOX_CLOSED",
+                prefab_id="PREFAB_NONE",
+                is_prefab_detail=False,
+                action_condition_ids=["COND_OPEN_BOX", "COND_CLOSE_BOX"],
+            ),
+            Item(
+                index=3,
+                item_id="ITEM_NPC_GUIDE",
+                name_id="NAME_NPC_GUIDE",
+                family_type="ITEM_FAMILY_TYPE_NPC",
+                sprite_ids=["SPRITE_GUIDE"],
+                default_sprite_id="SPRITE_GUIDE",
+                pickable=False,
+                idea=False,
+                ext_usable=False,
+                sprite_pickable_id="SPRITE_NONE",
+                prefab_id="PREFAB_NONE",
+                is_prefab_detail=False,
+                action_condition_ids=["COND_TALK_GUIDE"],
+            ),
+            Item(
+                index=4,
+                item_id="ITEM_LAST",
+                name_id="NAME_LAST",
+                family_type="ITEM_FAMILY_TYPE_NONE",
+                sprite_ids=["SPRITE_LAST"],
+                default_sprite_id="SPRITE_LAST",
+                pickable=False,
+                idea=False,
+                ext_usable=False,
+                sprite_pickable_id="SPRITE_NONE",
+                prefab_id="PREFAB_NONE",
+                is_prefab_detail=False,
+                action_condition_ids=["COND_OK"],
+            ),
         ],
-        [
-            3,
-            "UNWATCHED_PARENT_MEMENTO",
-            "MultiBitFieldStruct",
-            0,
-            16,
-            "default",
-            "Y",
-            "",
-            "-",
-            "-",
-            "R",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "W",
+        action_conditions=[
+            ActionCondition(
+                index=0,
+                cond_id="COND_OK",
+                needed_events=[EventRef("EVENT_NONE")],
+                needed_moment_day="MOMENT_ANY",
+                src_char="CHARACTER_NONE",
+                src_item="ITEM_NONE",
+                action_ok="INTERACTION_NONE",
+                action_waypoint_tag="",
+                triggered_actions=["ACTION_NONE"],
+            ),
+            ActionCondition(
+                index=1,
+                cond_id="COND_OPEN_BOX",
+                needed_events=[EventRef("EVENT_BOX_OPENED", negated=True)],
+                needed_moment_day="MOMENT_ANY",
+                src_char="CHARACTER_MAIN",
+                src_item="ITEM_NONE",
+                action_ok="INTERACTION_TAKE",
+                action_waypoint_tag="boxSpot",
+                triggered_actions=["ACTION_EVENT_OPEN_BOX", "ACTION_SET_BOX_OPEN"],
+            ),
+            ActionCondition(
+                index=2,
+                cond_id="COND_CLOSE_BOX",
+                needed_events=[EventRef("EVENT_BOX_OPENED")],
+                needed_moment_day="MOMENT_MORNING",
+                src_char="CHARACTER_MAIN",
+                src_item="ITEM_NONE",
+                action_ok="INTERACTION_TAKE",
+                action_waypoint_tag="",
+                triggered_actions=["ACTION_EVENT_CLOSE_BOX"],
+            ),
+            ActionCondition(
+                index=3,
+                cond_id="COND_TALK_GUIDE",
+                needed_events=[EventRef("EVENT_NONE")],
+                needed_moment_day="MOMENT_ANY",
+                src_char="CHARACTER_MAIN",
+                src_item="ITEM_NONE",
+                action_ok="INTERACTION_TALK",
+                action_waypoint_tag="",
+                triggered_actions=["ACTION_TALK_GUIDE"],
+            ),
+            ActionCondition(
+                index=4,
+                cond_id="COND_LAST",
+                needed_events=[EventRef("EVENT_NONE")],
+                needed_moment_day="MOMENT_ANY",
+                src_char="CHARACTER_NONE",
+                src_item="ITEM_NONE",
+                action_ok="INTERACTION_NONE",
+                action_waypoint_tag="",
+                triggered_actions=["ACTION_NONE"],
+            ),
         ],
-        [
-            4,
-            "PICKABLE_ITEM_OWNER",
-            "CharacterType",
-            2,
-            512,
-            "CharacterType.CHARACTER_NONE",
-            "Y",
-            "",
-            "-",
-            "-",
-            "R",
-            "-",
-            "-",
-            "R E",
-            "-",
-            "-",
-            "W",
-            "-",
-            "-",
+        unchain_conditions=[
+            UnchainCondition(
+                index=0,
+                unchain_id="UNCHAIN_NONE",
+                only_by_request=True,
+                repeat=False,
+                is_one_shot=False,
+                ignore_if_event=EventRef("EVENT_NONE"),
+                needed_events=[EventRef("EVENT_NONE")],
+                needed_moment_day="MOMENT_ANY",
+                triggered_actions=["ACTION_NONE"],
+            ),
+            UnchainCondition(
+                index=1,
+                unchain_id="UNCHAIN_ENTRY_BOX",
+                only_by_request=False,
+                repeat=True,
+                is_one_shot=False,
+                ignore_if_event=EventRef("EVENT_BOX_OPENED", negated=True),
+                needed_events=[EventRef("EVENT_BOX_OPENED")],
+                needed_moment_day="MOMENT_ANY",
+                triggered_actions=["ACTION_SET_BOX_OPEN"],
+            ),
+            UnchainCondition(
+                index=2,
+                unchain_id="UNCHAIN_LAST",
+                only_by_request=False,
+                repeat=False,
+                is_one_shot=False,
+                ignore_if_event=EventRef("EVENT_NONE"),
+                needed_events=[EventRef("EVENT_NONE")],
+                needed_moment_day="MOMENT_ANY",
+                triggered_actions=["ACTION_NONE"],
+            ),
         ],
-        [
-            5,
-            "PLAYER_ACTUAL_WAYPOINT",
-            "WaypointIdTupleStruct",
-            2,
-            2,
-            "WaypointIdTuple_Default",
-            "Y",
-            "",
-            "-",
-            "-",
-            "W",
-            "-",
-            "-",
-            "-",
-            "-",
-            "R",
-            "-",
-            "-",
-            "-",
+        actions=[
+            Action(
+                index=0,
+                action_id="ACTION_NONE",
+                wait_for_end=False,
+                action_type="ACTION_TYPE_NONE",
+                target_item="ITEM_NONE",
+                target_sprite="SPRITE_NONE",
+                target_character="CHARACTER_NONE",
+                target_memento="MEMENTO_NONE",
+                target_events=[EventRef("EVENT_NONE")],
+                target_decision="DECISION_NONE",
+                target_moment_of_day="MOMENT_ANY",
+                target_dialogue="DIALOG_NONE",
+                target_dialogue_option="DIALOG_OPTION_NONE",
+                target_phrase="PHRASE_NONE",
+                trigger_animation="ANIMATION_TRIGGER_ZERO",
+                target_animation="ANIMATION_NONE",
+                target_sound="SOUND_NONE",
+                target_scene="ROOM_NONE",
+                target_waypoint_tag="",
+                option_bool_nullable_1=NullableBool.NONE,
+                option_bool_nullable_2=NullableBool.NONE,
+                option_int=0,
+                delay_ms=0,
+                custom_function="CUSTOM_FUNCTION_NONE",
+                target_card_game="CARD_GAME_NONE",
+            ),
+            Action(
+                index=1,
+                action_id="ACTION_EVENT_OPEN_BOX",
+                wait_for_end=False,
+                action_type="ACTION_TYPE_EVENT",
+                target_item="ITEM_NONE",
+                target_sprite="SPRITE_NONE",
+                target_character="CHARACTER_NONE",
+                target_memento="MEMENTO_NONE",
+                target_events=[EventRef("EVENT_BOX_OPENED")],
+                target_decision="DECISION_NONE",
+                target_moment_of_day="MOMENT_ANY",
+                target_dialogue="DIALOG_NONE",
+                target_dialogue_option="DIALOG_OPTION_NONE",
+                target_phrase="PHRASE_NONE",
+                trigger_animation="ANIMATION_TRIGGER_ZERO",
+                target_animation="ANIMATION_NONE",
+                target_sound="SOUND_NONE",
+                target_scene="ROOM_NONE",
+                target_waypoint_tag="",
+                option_bool_nullable_1=NullableBool.NONE,
+                option_bool_nullable_2=NullableBool.NONE,
+                option_int=0,
+                delay_ms=0,
+                custom_function="CUSTOM_FUNCTION_NONE",
+                target_card_game="CARD_GAME_NONE",
+            ),
+            Action(
+                index=2,
+                action_id="ACTION_EVENT_CLOSE_BOX",
+                wait_for_end=False,
+                action_type="ACTION_TYPE_EVENT",
+                target_item="ITEM_NONE",
+                target_sprite="SPRITE_NONE",
+                target_character="CHARACTER_NONE",
+                target_memento="MEMENTO_NONE",
+                target_events=[EventRef("EVENT_BOX_OPENED", negated=True)],
+                target_decision="DECISION_NONE",
+                target_moment_of_day="MOMENT_ANY",
+                target_dialogue="DIALOG_NONE",
+                target_dialogue_option="DIALOG_OPTION_NONE",
+                target_phrase="PHRASE_NONE",
+                trigger_animation="ANIMATION_TRIGGER_ZERO",
+                target_animation="ANIMATION_NONE",
+                target_sound="SOUND_NONE",
+                target_scene="ROOM_NONE",
+                target_waypoint_tag="",
+                option_bool_nullable_1=NullableBool.NONE,
+                option_bool_nullable_2=NullableBool.NONE,
+                option_int=0,
+                delay_ms=0,
+                custom_function="CUSTOM_FUNCTION_NONE",
+                target_card_game="CARD_GAME_NONE",
+            ),
+            Action(
+                index=3,
+                action_id="ACTION_SET_BOX_OPEN",
+                wait_for_end=True,
+                action_type="ACTION_TYPE_SET_SPRITE",
+                target_item="ITEM_BOX",
+                target_sprite="SPRITE_BOX_OPEN",
+                target_character="CHARACTER_NONE",
+                target_memento="MEMENTO_NONE",
+                target_events=[EventRef("EVENT_NONE")],
+                target_decision="DECISION_NONE",
+                target_moment_of_day="MOMENT_ANY",
+                target_dialogue="DIALOG_NONE",
+                target_dialogue_option="DIALOG_OPTION_NONE",
+                target_phrase="PHRASE_NONE",
+                trigger_animation="ANIMATION_TRIGGER_ZERO",
+                target_animation="ANIMATION_NONE",
+                target_sound="SOUND_NONE",
+                target_scene="ROOM_NONE",
+                target_waypoint_tag="",
+                option_bool_nullable_1=NullableBool.TRUE,
+                option_bool_nullable_2=NullableBool.FALSE,
+                option_int=1,
+                delay_ms=250,
+                custom_function="CUSTOM_FUNCTION_NONE",
+                target_card_game="CARD_GAME_NONE",
+            ),
+            Action(
+                index=4,
+                action_id="ACTION_TALK_GUIDE",
+                wait_for_end=False,
+                action_type="ACTION_TYPE_START_DIALOGUE",
+                target_item="ITEM_NONE",
+                target_sprite="SPRITE_NONE",
+                target_character="CHARACTER_NONE",
+                target_memento="MEMENTO_NONE",
+                target_events=[EventRef("EVENT_NONE")],
+                target_decision="DECISION_NONE",
+                target_moment_of_day="MOMENT_ANY",
+                target_dialogue="DIALOG_GUIDE",
+                target_dialogue_option="DIALOG_OPTION_NONE",
+                target_phrase="PHRASE_NONE",
+                trigger_animation="ANIMATION_TRIGGER_ZERO",
+                target_animation="ANIMATION_NONE",
+                target_sound="SOUND_NONE",
+                target_scene="ROOM_NONE",
+                target_waypoint_tag="",
+                option_bool_nullable_1=NullableBool.NONE,
+                option_bool_nullable_2=NullableBool.NONE,
+                option_int=0,
+                delay_ms=0,
+                custom_function="CUSTOM_FUNCTION_NONE",
+                target_card_game="CARD_GAME_NONE",
+            ),
+            Action(
+                index=5,
+                action_id="ACTION_LAST",
+                wait_for_end=False,
+                action_type="ACTION_TYPE_NONE",
+                target_item="ITEM_NONE",
+                target_sprite="SPRITE_NONE",
+                target_character="CHARACTER_NONE",
+                target_memento="MEMENTO_NONE",
+                target_events=[EventRef("EVENT_NONE")],
+                target_decision="DECISION_NONE",
+                target_moment_of_day="MOMENT_ANY",
+                target_dialogue="DIALOG_NONE",
+                target_dialogue_option="DIALOG_OPTION_NONE",
+                target_phrase="PHRASE_NONE",
+                trigger_animation="ANIMATION_TRIGGER_ZERO",
+                target_animation="ANIMATION_NONE",
+                target_sound="SOUND_NONE",
+                target_scene="ROOM_NONE",
+                target_waypoint_tag="",
+                option_bool_nullable_1=NullableBool.NONE,
+                option_bool_nullable_2=NullableBool.NONE,
+                option_int=0,
+                delay_ms=0,
+                custom_function="CUSTOM_FUNCTION_NONE",
+                target_card_game="CARD_GAME_NONE",
+            ),
         ],
-        [
-            6,
-            "LAST_VARMAP_VAL",
-            "bool",
-            0,
-            0,
-            "false",
-            "N",
-            "",
-            "W",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
+        sprites=[
+            Sprite(index=0, sprite_id="SPRITE_NONE", path="", atlas=""),
+            Sprite(index=1, sprite_id="SPRITE_BG_SAMPLE", path="BG_SAMPLE", atlas="ATLAS_SAMPLE"),
+            Sprite(
+                index=2,
+                sprite_id="SPRITE_MAIN_STEADY",
+                path="MAIN_STEADY",
+                atlas="ATLAS_SAMPLE",
+            ),
+            Sprite(
+                index=3,
+                sprite_id="SPRITE_BOX_CLOSED",
+                path="BOX_CLOSED",
+                atlas="ATLAS_SAMPLE",
+            ),
+            Sprite(index=4, sprite_id="SPRITE_BOX_OPEN", path="BOX_OPEN", atlas="ATLAS_SAMPLE"),
+            Sprite(index=5, sprite_id="SPRITE_GUIDE", path="GUIDE", atlas="ATLAS_SAMPLE"),
+            Sprite(index=6, sprite_id="SPRITE_LAST", path="SPRITE_LAST", atlas=""),
         ],
-    ]
-    for row in varmap_rows:
-        ws_vm.append(row)
+        sounds=[
+            Sound(index=0, sound_id="SOUND_NONE", effect="EFFECT_NONE", path=""),
+            Sound(index=1, sound_id="MUSIC_SAMPLE", effect="EFFECT_NONE", path="MUSIC_SAMPLE"),
+            Sound(
+                index=2,
+                sound_id="SOUND_HELLO",
+                effect="EFFECT_NONE",
+                path="SOUND_HELLO_SPANISH",
+            ),
+            Sound(index=3, sound_id="SOUND_LAST", effect="EFFECT_NONE", path=""),
+        ],
+        dialogs=[
+            Dialog(
+                index=0,
+                dialog_id="DIALOG_NONE",
+                talker_item_ids=["ITEM_NONE"],
+                option_ids=["DIALOG_OPTION_NONE"],
+            ),
+            Dialog(
+                index=1,
+                dialog_id="DIALOG_SIMPLE",
+                talker_item_ids=["ITEM_NONE"],
+                option_ids=["DIALOG_OPTION_SIMPLE"],
+            ),
+            Dialog(
+                index=2,
+                dialog_id="DIALOG_GUIDE",
+                talker_item_ids=["ITEM_PLAYER_MAIN", "ITEM_NPC_GUIDE"],
+                option_ids=["DIALOG_OPTION_GUIDE_HELLO"],
+            ),
+            Dialog(
+                index=3,
+                dialog_id="DIALOG_LAST",
+                talker_item_ids=["ITEM_NONE"],
+                option_ids=["DIALOG_OPTION_NONE"],
+            ),
+        ],
+        dialog_options=[
+            DialogOption(
+                index=0,
+                option_id="DIALOG_OPTION_NONE",
+                needed_events=[EventRef("EVENT_NONE")],
+                needed_moment_of_day="MOMENT_ANY",
+                actions_triggered=["ACTION_NONE"],
+                dialog_triggered="DIALOG_NONE",
+                is_randomized=False,
+                phrase_ids=["PHRASE_NONE"],
+            ),
+            DialogOption(
+                index=1,
+                option_id="DIALOG_OPTION_SIMPLE",
+                needed_events=[EventRef("EVENT_NONE")],
+                needed_moment_of_day="MOMENT_ANY",
+                actions_triggered=["ACTION_NONE"],
+                dialog_triggered="DIALOG_NONE",
+                is_randomized=False,
+                phrase_ids=["PHRASE_NONE"],
+            ),
+            DialogOption(
+                index=2,
+                option_id="DIALOG_OPTION_GUIDE_HELLO",
+                needed_events=[EventRef("EVENT_NONE")],
+                needed_moment_of_day="MOMENT_ANY",
+                actions_triggered=["ACTION_NONE"],
+                dialog_triggered="DIALOG_NONE",
+                is_randomized=False,
+                phrase_ids=["PHRASE_HELLO_1", "PHRASE_HELLO_2"],
+            ),
+            DialogOption(
+                index=3,
+                option_id="DIALOG_OPTION_LAST",
+                needed_events=[EventRef("EVENT_NONE")],
+                needed_moment_of_day="MOMENT_ANY",
+                actions_triggered=["ACTION_NONE"],
+                dialog_triggered="DIALOG_NONE",
+                is_randomized=False,
+                phrase_ids=["PHRASE_NONE"],
+            ),
+        ],
+        decisions=[
+            Decision(index=0, decision_id="DECISION_NONE", option_ids=["DECISION_OPTION_NONE"]),
+            Decision(index=1, decision_id="DECISION_SLEEP", option_ids=["DECISION_OPTION_STAY"]),
+            Decision(index=2, decision_id="DECISION_ID_LAST", option_ids=["DECISION_OPTION_LAST"]),
+        ],
+        decision_options=[
+            DecisionOption(
+                index=0,
+                option_id="DECISION_OPTION_NONE",
+                phrase_id="PHRASE_NONE",
+                actions_triggered=["ACTION_NONE"],
+            ),
+            DecisionOption(
+                index=1,
+                option_id="DECISION_OPTION_STAY",
+                phrase_id="PHRASE_STAY",
+                actions_triggered=["ACTION_NONE"],
+            ),
+            DecisionOption(
+                index=2,
+                option_id="DECISION_OPTION_LAST",
+                phrase_id="PHRASE_NONE",
+                actions_triggered=["ACTION_NONE"],
+            ),
+        ],
+        names=[
+            LocalizedName(index=0, name_id="NAME_NONE", name_english="", name_spanish=""),
+            LocalizedName(
+                index=1,
+                name_id="NAME_CHAR_MAIN",
+                name_english="Protagonist",
+                name_spanish="Protagonista",
+            ),
+            LocalizedName(
+                index=2,
+                name_id="NAME_BOX",
+                name_english="Sample box",
+                name_spanish="Caja de muestra",
+            ),
+            LocalizedName(
+                index=3,
+                name_id="NAME_NPC_GUIDE",
+                name_english="Guide",
+                name_spanish="Guía",
+            ),
+            LocalizedName(
+                index=4,
+                name_id="NAME_MEMENTO_BOX",
+                name_english="Box mystery",
+                name_spanish="Misterio de la caja",
+            ),
+            LocalizedName(index=5, name_id="NAME_LAST", name_english="Last", name_spanish="Último"),
+        ],
+        phrases=[
+            Phrase(
+                index=0,
+                phrase_id="PHRASE_NONE",
+                talker_index=0,
+                sound_id="SOUND_NONE",
+                animation_trigger_talker_1="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_2="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_3="ANIMATION_TRIGGER_ZERO",
+                text_english="",
+                text_spanish="",
+            ),
+            Phrase(
+                index=1,
+                phrase_id="PHRASE_HELLO_1",
+                talker_index=0,
+                sound_id="SOUND_HELLO",
+                animation_trigger_talker_1="ANIMATION_TRIGGER_TALK_ONE",
+                animation_trigger_talker_2="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_3="ANIMATION_TRIGGER_ZERO",
+                text_english="Hello% friend!",
+                text_spanish="¡Hola% amigo!",
+            ),
+            Phrase(
+                index=2,
+                phrase_id="PHRASE_HELLO_2",
+                talker_index=1,
+                sound_id="SOUND_NONE",
+                animation_trigger_talker_1="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_2="ANIMATION_TRIGGER_TALK_ONE",
+                animation_trigger_talker_3="ANIMATION_TRIGGER_ZERO",
+                text_english="Welcome!",
+                text_spanish="¡Bienvenido!",
+            ),
+            Phrase(
+                index=3,
+                phrase_id="PHRASE_STAY",
+                talker_index=0,
+                sound_id="SOUND_NONE",
+                animation_trigger_talker_1="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_2="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_3="ANIMATION_TRIGGER_ZERO",
+                text_english="Stay awake",
+                text_spanish="Seguir despierto",
+            ),
+            Phrase(
+                index=4,
+                phrase_id="PHRASE_MEMENTO_1",
+                talker_index=0,
+                sound_id="SOUND_NONE",
+                animation_trigger_talker_1="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_2="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_3="ANIMATION_TRIGGER_ZERO",
+                text_english="Found a box% locked.",
+                text_spanish="Encontré una caja% cerrada.",
+            ),
+            Phrase(
+                index=5,
+                phrase_id="PHRASE_MEMENTO_2",
+                talker_index=0,
+                sound_id="SOUND_NONE",
+                animation_trigger_talker_1="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_2="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_3="ANIMATION_TRIGGER_ZERO",
+                text_english="Opened the box.",
+                text_spanish="Abrí la caja.",
+            ),
+            Phrase(
+                index=6,
+                phrase_id="PHRASE_DIALOG_LAST",
+                talker_index=0,
+                sound_id="SOUND_NONE",
+                animation_trigger_talker_1="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_2="ANIMATION_TRIGGER_ZERO",
+                animation_trigger_talker_3="ANIMATION_TRIGGER_ZERO",
+                text_english="Last one",
+                text_spanish="Última",
+            ),
+        ],
+        rooms=[
+            Room(
+                index=-1,
+                room_id="ROOM_NONE",
+                background_sprites=["SPRITE_NONE"],
+                background_music=["SOUND_NONE"],
+                needed_background_sprites=["SPRITE_NONE"],
+                needed_items=["ITEM_NONE"],
+                needed_prefabs=["PREFAB_NONE"],
+                needed_sounds=["SOUND_NONE"],
+                background_action_conditions_6s=["UNCHAIN_NONE"],
+                on_entry_conditions=["UNCHAIN_NONE"],
+                on_exit_conditions=["UNCHAIN_NONE"],
+            ),
+            Room(
+                index=0,
+                room_id="ROOM_SAMPLE",
+                background_sprites=["SPRITE_BG_SAMPLE"],
+                background_music=["MUSIC_SAMPLE"],
+                needed_background_sprites=["SPRITE_BG_SAMPLE"],
+                needed_items=["ITEM_PLAYER_MAIN", "ITEM_BOX", "ITEM_NPC_GUIDE"],
+                needed_prefabs=["PREFAB_NONE"],
+                needed_sounds=["MUSIC_SAMPLE"],
+                background_action_conditions_6s=["UNCHAIN_NONE"],
+                on_entry_conditions=["UNCHAIN_ENTRY_BOX"],
+                on_exit_conditions=["UNCHAIN_NONE"],
+            ),
+            Room(
+                index=1,
+                room_id="ROOM_LAST",
+                background_sprites=["SPRITE_NONE"],
+                background_music=["SOUND_NONE"],
+                needed_background_sprites=["SPRITE_LAST"],
+                needed_items=["ITEM_LAST"],
+                needed_prefabs=["PREFAB_NONE"],
+                needed_sounds=["SOUND_NONE"],
+                background_action_conditions_6s=["UNCHAIN_NONE"],
+                on_entry_conditions=["UNCHAIN_NONE"],
+                on_exit_conditions=["UNCHAIN_NONE"],
+            ),
+        ],
+        character_types=[
+            CatalogEntry(index=0, entry_id="CHARACTER_NONE"),
+            CatalogEntry(index=1, entry_id="CHARACTER_MAIN"),
+            CatalogEntry(index=2, entry_id="CHARACTER_NPC"),
+        ],
+        item_use_animations=[
+            CatalogEntry(index=0, entry_id="ITEM_USE_ANIMATION_NONE"),
+            CatalogEntry(index=1, entry_id="ITEM_USE_ANIMATION_NORMAL"),
+        ],
+        interactions=[
+            CatalogEntry(index=0, entry_id="INTERACTION_NONE"),
+            CatalogEntry(index=1, entry_id="INTERACTION_TAKE"),
+            CatalogEntry(index=2, entry_id="INTERACTION_TALK"),
+        ],
+        action_types=[
+            CatalogEntry(index=0, entry_id="ACTION_TYPE_NONE"),
+            CatalogEntry(index=1, entry_id="ACTION_TYPE_SET_SPRITE"),
+            CatalogEntry(index=2, entry_id="ACTION_TYPE_EVENT"),
+            CatalogEntry(index=3, entry_id="ACTION_TYPE_START_DIALOGUE"),
+        ],
+        animation_triggers=[
+            CatalogEntry(index=0, entry_id="ANIMATION_TRIGGER_ZERO", comment="No trigger"),
+            CatalogEntry(index=1, entry_id="ANIMATION_TRIGGER_TALK_ONE", comment="Talk cycle"),
+        ],
+        item_family_types=[
+            CatalogEntry(index=0, entry_id="ITEM_FAMILY_TYPE_NONE"),
+            CatalogEntry(index=1, entry_id="ITEM_FAMILY_TYPE_PLAYER"),
+            CatalogEntry(index=2, entry_id="ITEM_FAMILY_TYPE_NPC"),
+            CatalogEntry(index=3, entry_id="ITEM_FAMILY_TYPE_OBJECT"),
+        ],
+        moment_types=[
+            CatalogEntry(index=0, entry_id="MOMENT_MORNING"),
+            CatalogEntry(index=1, entry_id="MOMENT_NIGHT"),
+            CatalogEntry(index=2, entry_id="MOMENT_ANY"),
+        ],
+        custom_functions=[
+            CatalogEntry(index=0, entry_id="CUSTOM_FUNCTION_NONE"),
+            CatalogEntry(index=1, entry_id="CUSTOM_FUNCTION_LAST"),
+        ],
+        events=[
+            Event(index=0, event_id="EVENT_NONE"),
+            Event(index=1, event_id="EVENT_BOX_OPENED"),
+            Event(index=2, event_id="EVENT_LAST"),
+        ],
+        memento_parents=[
+            MementoParent(
+                index=0,
+                parent_id="MEMENTO_PARENT_NONE",
+                name_id="NAME_NONE",
+                sprite_id="SPRITE_NONE",
+                assoc_item_id="ITEM_NONE",
+                assoc_char_id="CHARACTER_NONE",
+            ),
+            MementoParent(
+                index=1,
+                parent_id="MEMENTO_PARENT_BOX",
+                name_id="NAME_MEMENTO_BOX",
+                sprite_id="SPRITE_BOX_CLOSED",
+                assoc_item_id="ITEM_BOX",
+                assoc_char_id="CHARACTER_MAIN",
+            ),
+            MementoParent(
+                index=2,
+                parent_id="MEMENTO_PARENT_LAST",
+                name_id="NAME_LAST",
+                sprite_id="SPRITE_NONE",
+                assoc_item_id="ITEM_NONE",
+                assoc_char_id="CHARACTER_MAIN",
+            ),
+        ],
+        mementos=[
+            Memento(
+                index=0,
+                memento_id="MEMENTO_NONE",
+                parent_id="MEMENTO_PARENT_NONE",
+                phrase_id="PHRASE_NONE",
+                final=False,
+            ),
+            Memento(
+                index=1,
+                memento_id="MEMENTO_BOX_1",
+                parent_id="MEMENTO_PARENT_BOX",
+                phrase_id="PHRASE_MEMENTO_1",
+                final=False,
+            ),
+            Memento(
+                index=2,
+                memento_id="MEMENTO_BOX_2",
+                parent_id="MEMENTO_PARENT_BOX",
+                phrase_id="PHRASE_MEMENTO_2",
+                final=True,
+            ),
+            Memento(
+                index=3,
+                memento_id="MEMENTO_LAST",
+                parent_id="MEMENTO_PARENT_LAST",
+                phrase_id="PHRASE_NONE",
+                final=False,
+            ),
+        ],
+        prefabs=[
+            Prefab(index=0, detail_id="PREFAB_NONE", prefab_addressable="PrefabEnum.PREFAB_NONE"),
+            Prefab(
+                index=1,
+                detail_id="PREFAB_MAINCHAR",
+                prefab_addressable="PrefabEnum.PREFAB_MAINCHARACTER",
+            ),
+            Prefab(index=2, detail_id="DETAIL_LAST", prefab_addressable="PrefabEnum.PREFAB_NONE"),
+        ],
+        animations=[
+            Animation(index=0, animation_id="ANIMATION_NONE", causes_game_anim_mode=False),
+            Animation(index=1, animation_id="ANIMATION_OPEN_BOX", causes_game_anim_mode=True),
+            Animation(index=2, animation_id="ANIMATION_LAST", causes_game_anim_mode=False),
+        ],
+        card_games=[
+            CardGame(index=0, card_game_id="CARD_GAME_NONE", useless=False),
+            CardGame(index=1, card_game_id="CARD_GAME_TEST", useless=False),
+        ],
+    )
+    db.recalculate_derived_values()
+    return db
 
-    # 2. SERVICES
-    ws_svc = wb.create_sheet("SERVICES")
-    ws_svc.append(
-        [
-            "N",
-            "SERVICE_ID",
-            "SPECIAL_DELEGATE",
-            "SERVICE_ROUTE",
-            "Description",
-            "Separator",
-            *DEFAULT_MODULE_NAMES,
-        ]
-    )
-    ws_svc.append(
-        [
-            0,
-            "START_GAME",
-            "START_GAME_DELEGATE",
-            "GameMasterClass.StartGameService",
-            "Starts game",
-            "",
-            "W",
-            "-",
-            "-",
-            "-",
-            "-",
-            "X",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-        ]
-    )
-    ws_svc.append(
-        [
-            1,
-            "LAST_SERVICE",
-            "EXIT_GAME_DELEGATE",
-            "GameMasterClass.ExitGameService",
-            "Last service",
-            "",
-            "W",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-            "-",
-        ]
-    )
 
-    # 3. ITEMS
-    ws_items = wb.create_sheet("ITEMS")
-    ws_items.append(
-        [
-            "N",
-            "ITEM_ID",
-            "Name",
-            "FamilyType",
-            "Sprites",
-            "DefaultSprite",
-            "PICKABLE",
-            "IDEA",
-            "EXTUSABLE",
-            "SpritePickable",
-            "PrefabID",
-            "IsPrefabDetail",
-            "ActionConditions",
-        ]
-    )
-    ws_items.append(
-        [
-            0,
-            "ITEM_NONE",
-            "NAME_NONE",
-            "ITEM_FAMILY_TYPE_NONE",
-            "SPRITE_NONE",
-            "SPRITE_NONE",
-            False,
-            False,
-            False,
-            "SPRITE_NONE",
-            "PREFAB_NONE",
-            False,
-            "COND_OK",
-        ]
-    )
-    ws_items.append(
-        [
-            1,
-            "ITEM_PLAYER_MAIN",
-            "NAME_CHAR_MAIN",
-            "ITEM_FAMILY_TYPE_PLAYER",
-            "SPRITE_MAIN_STEADY",
-            "SPRITE_MAIN_STEADY",
-            False,
-            False,
-            False,
-            "SPRITE_NONE",
-            "PREFAB_MAINCHAR",
-            False,
-            "COND_OK",
-        ]
-    )
-    ws_items.append(
-        [
-            2,
-            "ITEM_BOX",
-            "NAME_BOX",
-            "ITEM_FAMILY_TYPE_OBJECT",
-            "SPRITE_BOX_CLOSED, SPRITE_BOX_OPEN",
-            "SPRITE_BOX_CLOSED",
-            True,
-            False,
-            False,
-            "SPRITE_BOX_CLOSED",
-            "PREFAB_NONE",
-            False,
-            "COND_OPEN_BOX, COND_CLOSE_BOX",
-        ]
-    )
-    ws_items.append(
-        [
-            3,
-            "ITEM_NPC_GUIDE",
-            "NAME_NPC_GUIDE",
-            "ITEM_FAMILY_TYPE_NPC",
-            "SPRITE_GUIDE",
-            "SPRITE_GUIDE",
-            False,
-            False,
-            False,
-            "SPRITE_NONE",
-            "PREFAB_NONE",
-            False,
-            "COND_TALK_GUIDE",
-        ]
-    )
-    ws_items.append(
-        [
-            4,
-            "ITEM_LAST",
-            "NAME_LAST",
-            "ITEM_FAMILY_TYPE_NONE",
-            "SPRITE_LAST",
-            "SPRITE_LAST",
-            False,
-            False,
-            False,
-            "SPRITE_NONE",
-            "PREFAB_NONE",
-            False,
-            "COND_OK",
-        ]
-    )
-
-    # 4. ACTION_CONDS (3 stacked tables)
-    ws_ac = wb.create_sheet("ACTION_CONDS")
-    ws_ac.append(
-        [
-            "N",
-            "ACTION_COND_ID",
-            "NeededEvents",
-            "NeededMomentDay",
-            "srcChar",
-            "srcItem",
-            "Action_OK",
-            "ActionWaypointTag",
-            "TriggeredActions",
-        ]
-    )
-    ws_ac.append(
-        [
-            0,
-            "COND_OK",
-            "EVENT_NONE",
-            "MOMENT_ANY",
-            "CHARACTER_NONE",
-            "ITEM_NONE",
-            "INTERACTION_NONE",
-            "",
-            "ACTION_NONE",
-        ]
-    )
-    ws_ac.append(
-        [
-            1,
-            "COND_OPEN_BOX",
-            "(NOT)EVENT_BOX_OPENED",
-            "MOMENT_ANY",
-            "CHARACTER_MAIN",
-            "ITEM_NONE",
-            "INTERACTION_TAKE",
-            "boxSpot",
-            "ACTION_EVENT_OPEN_BOX, ACTION_SET_BOX_OPEN",
-        ]
-    )
-    ws_ac.append(
-        [
-            2,
-            "COND_CLOSE_BOX",
-            "EVENT_BOX_OPENED",
-            "MOMENT_MORNING",
-            "CHARACTER_MAIN",
-            "ITEM_NONE",
-            "INTERACTION_TAKE",
-            "",
-            "ACTION_EVENT_CLOSE_BOX",
-        ]
-    )
-    ws_ac.append(
-        [
-            3,
-            "COND_TALK_GUIDE",
-            "EVENT_NONE",
-            "MOMENT_ANY",
-            "CHARACTER_MAIN",
-            "ITEM_NONE",
-            "INTERACTION_TALK",
-            "",
-            "ACTION_TALK_GUIDE",
-        ]
-    )
-    ws_ac.append(
-        [
-            4,
-            "COND_LAST",
-            "EVENT_NONE",
-            "MOMENT_ANY",
-            "CHARACTER_NONE",
-            "ITEM_NONE",
-            "INTERACTION_NONE",
-            "",
-            "ACTION_NONE",
-        ]
-    )
-    ws_ac.append([])
-    ws_ac.append(
-        [
-            "N",
-            "UNCHAIN_ID",
-            "OnlyByRequest",
-            "Repeat (reloaded several times in same Scene)",
-            "IsOneShot (not linked to scene items)",
-            "IgnoreIfEvent",
-            "NeededEvents",
-            "NeededMomentDay",
-            "TriggeredActions",
-        ]
-    )
-    ws_ac.append(
-        [
-            0,
-            "UNCHAIN_NONE",
-            True,
-            False,
-            False,
-            "EVENT_NONE",
-            "EVENT_NONE",
-            "MOMENT_ANY",
-            "ACTION_NONE",
-        ]
-    )
-    ws_ac.append(
-        [
-            1,
-            "UNCHAIN_ENTRY_BOX",
-            False,
-            True,
-            False,
-            "(NOT)EVENT_BOX_OPENED",
-            "EVENT_BOX_OPENED",
-            "MOMENT_ANY",
-            "ACTION_SET_BOX_OPEN",
-        ]
-    )
-    ws_ac.append(
-        [
-            2,
-            "UNCHAIN_LAST",
-            False,
-            False,
-            False,
-            "EVENT_NONE",
-            "EVENT_NONE",
-            "MOMENT_ANY",
-            "ACTION_NONE",
-        ]
-    )
-    ws_ac.append([])
-    ws_ac.append(
-        [
-            "N",
-            "ACTION_ID",
-            "WaitForEnd",
-            "Type",
-            "TargetItem",
-            "TargetSprite",
-            "TargetCharacter",
-            "TargetMemento",
-            "TargetEvents",
-            "TargetDecision",
-            "TargetMomentOfDay",
-            "TargetDialogue",
-            "TargetDialogueOption",
-            "TargetPhrase",
-            "TriggerAnimation",
-            "TargetAnimation",
-            "TargetSound",
-            "TargetScene",
-            "TargetWaypointTag",
-            "OptionBoolNullable1",
-            "OptionBoolNullable2",
-            "OptionInt",
-            "Delay (ms)",
-            "CustomFunction",
-            "TargetCardGame",
-        ]
-    )
-    ws_ac.append(
-        [
-            0,
-            "ACTION_NONE",
-            False,
-            "ACTION_TYPE_NONE",
-            "ITEM_NONE",
-            "SPRITE_NONE",
-            "CHARACTER_NONE",
-            "MEMENTO_NONE",
-            "EVENT_NONE",
-            "DECISION_NONE",
-            "MOMENT_ANY",
-            "DIALOG_NONE",
-            "DIALOG_OPTION_NONE",
-            "PHRASE_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_NONE",
-            "SOUND_NONE",
-            "ROOM_NONE",
-            "",
-            "NONE",
-            "NONE",
-            0,
-            0,
-            "CUSTOM_FUNCTION_NONE",
-            "CARD_GAME_NONE",
-        ]
-    )
-    ws_ac.append(
-        [
-            1,
-            "ACTION_EVENT_OPEN_BOX",
-            False,
-            "ACTION_TYPE_EVENT",
-            "ITEM_NONE",
-            "SPRITE_NONE",
-            "CHARACTER_NONE",
-            "MEMENTO_NONE",
-            "EVENT_BOX_OPENED",
-            "DECISION_NONE",
-            "MOMENT_ANY",
-            "DIALOG_NONE",
-            "DIALOG_OPTION_NONE",
-            "PHRASE_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_NONE",
-            "SOUND_NONE",
-            "ROOM_NONE",
-            "",
-            "NONE",
-            "NONE",
-            0,
-            0,
-            "CUSTOM_FUNCTION_NONE",
-            "CARD_GAME_NONE",
-        ]
-    )
-    ws_ac.append(
-        [
-            2,
-            "ACTION_EVENT_CLOSE_BOX",
-            False,
-            "ACTION_TYPE_EVENT",
-            "ITEM_NONE",
-            "SPRITE_NONE",
-            "CHARACTER_NONE",
-            "MEMENTO_NONE",
-            "(NOT)EVENT_BOX_OPENED",
-            "DECISION_NONE",
-            "MOMENT_ANY",
-            "DIALOG_NONE",
-            "DIALOG_OPTION_NONE",
-            "PHRASE_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_NONE",
-            "SOUND_NONE",
-            "ROOM_NONE",
-            "",
-            "NONE",
-            "NONE",
-            0,
-            0,
-            "CUSTOM_FUNCTION_NONE",
-            "CARD_GAME_NONE",
-        ]
-    )
-    ws_ac.append(
-        [
-            3,
-            "ACTION_SET_BOX_OPEN",
-            True,
-            "ACTION_TYPE_SET_SPRITE",
-            "ITEM_BOX",
-            "SPRITE_BOX_OPEN",
-            "CHARACTER_NONE",
-            "MEMENTO_NONE",
-            "EVENT_NONE",
-            "DECISION_NONE",
-            "MOMENT_ANY",
-            "DIALOG_NONE",
-            "DIALOG_OPTION_NONE",
-            "PHRASE_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_NONE",
-            "SOUND_NONE",
-            "ROOM_NONE",
-            "",
-            "TRUE",
-            "FALSE",
-            1,
-            250,
-            "CUSTOM_FUNCTION_NONE",
-            "CARD_GAME_NONE",
-        ]
-    )
-    ws_ac.append(
-        [
-            4,
-            "ACTION_TALK_GUIDE",
-            False,
-            "ACTION_TYPE_START_DIALOGUE",
-            "ITEM_NONE",
-            "SPRITE_NONE",
-            "CHARACTER_NONE",
-            "MEMENTO_NONE",
-            "EVENT_NONE",
-            "DECISION_NONE",
-            "MOMENT_ANY",
-            "DIALOG_GUIDE",
-            "DIALOG_OPTION_NONE",
-            "PHRASE_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_NONE",
-            "SOUND_NONE",
-            "ROOM_NONE",
-            "",
-            "NONE",
-            "NONE",
-            0,
-            0,
-            "CUSTOM_FUNCTION_NONE",
-            "CARD_GAME_NONE",
-        ]
-    )
-    ws_ac.append(
-        [
-            5,
-            "ACTION_LAST",
-            False,
-            "ACTION_TYPE_NONE",
-            "ITEM_NONE",
-            "SPRITE_NONE",
-            "CHARACTER_NONE",
-            "MEMENTO_NONE",
-            "EVENT_NONE",
-            "DECISION_NONE",
-            "MOMENT_ANY",
-            "DIALOG_NONE",
-            "DIALOG_OPTION_NONE",
-            "PHRASE_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_NONE",
-            "SOUND_NONE",
-            "ROOM_NONE",
-            "",
-            "NONE",
-            "NONE",
-            0,
-            0,
-            "CUSTOM_FUNCTION_NONE",
-            "CARD_GAME_NONE",
-        ]
-    )
-
-    # 5. SPRITES
-    ws_spr = wb.create_sheet("SPRITES")
-    ws_spr.append(["N", "SPRITE_ID", "PATH", "ATLAS"])
-    ws_spr.append([0, "SPRITE_NONE", "", ""])
-    ws_spr.append([1, "SPRITE_BG_SAMPLE", "BG_SAMPLE", "ATLAS_SAMPLE"])
-    ws_spr.append([2, "SPRITE_MAIN_STEADY", "MAIN_STEADY", "ATLAS_SAMPLE"])
-    ws_spr.append([3, "SPRITE_BOX_CLOSED", "BOX_CLOSED", "ATLAS_SAMPLE"])
-    ws_spr.append([4, "SPRITE_BOX_OPEN", "BOX_OPEN", "ATLAS_SAMPLE"])
-    ws_spr.append([5, "SPRITE_GUIDE", "GUIDE", "ATLAS_SAMPLE"])
-    ws_spr.append([6, "SPRITE_LAST", "SPRITE_LAST", ""])
-
-    # 6. SOUNDS
-    ws_snd = wb.create_sheet("SOUNDS")
-    ws_snd.append(["N", "SOUND_ID", "Effect", "PATH"])
-    ws_snd.append([0, "SOUND_NONE", "EFFECT_NONE", ""])
-    ws_snd.append([1, "MUSIC_SAMPLE", "EFFECT_NONE", "MUSIC_SAMPLE"])
-    ws_snd.append([2, "SOUND_HELLO", "EFFECT_NONE", "SOUND_HELLO_SPANISH"])
-    ws_snd.append([3, "SOUND_LAST", "EFFECT_NONE", ""])
-
-    # 7. DIALOGS (2 stacked tables)
-    ws_dlg = wb.create_sheet("DIALOGS")
-    ws_dlg.append(["N", "DIALOG_ID", "Talkers", "Options"])
-    ws_dlg.append([0, "DIALOG_NONE", "ITEM_NONE", "DIALOG_OPTION_NONE"])
-    ws_dlg.append([1, "DIALOG_SIMPLE", "ITEM_NONE", "DIALOG_OPTION_SIMPLE"])
-    ws_dlg.append(
-        [2, "DIALOG_GUIDE", "ITEM_PLAYER_MAIN, ITEM_NPC_GUIDE", "DIALOG_OPTION_GUIDE_HELLO"]
-    )
-    ws_dlg.append([3, "DIALOG_LAST", "ITEM_NONE", "DIALOG_OPTION_NONE"])
-    ws_dlg.append([])
-    ws_dlg.append(
-        [
-            "N",
-            "DIALOG_OPTION_ID",
-            "NeededEvents",
-            "NeededMomentOfDay",
-            "ActionsTriggered",
-            "DialogTriggered",
-            "IsRandomized",
-            "Phrases",
-        ]
-    )
-    ws_dlg.append(
-        [
-            0,
-            "DIALOG_OPTION_NONE",
-            "EVENT_NONE",
-            "MOMENT_ANY",
-            "ACTION_NONE",
-            "DIALOG_NONE",
-            False,
-            "PHRASE_NONE",
-        ]
-    )
-    ws_dlg.append(
-        [
-            1,
-            "DIALOG_OPTION_SIMPLE",
-            "EVENT_NONE",
-            "MOMENT_ANY",
-            "ACTION_NONE",
-            "DIALOG_NONE",
-            False,
-            "PHRASE_NONE",
-        ]
-    )
-    ws_dlg.append(
-        [
-            2,
-            "DIALOG_OPTION_GUIDE_HELLO",
-            "EVENT_NONE",
-            "MOMENT_ANY",
-            "ACTION_NONE",
-            "DIALOG_NONE",
-            False,
-            "PHRASE_HELLO_1, PHRASE_HELLO_2",
-        ]
-    )
-    ws_dlg.append(
-        [
-            3,
-            "DIALOG_OPTION_LAST",
-            "EVENT_NONE",
-            "MOMENT_ANY",
-            "ACTION_NONE",
-            "DIALOG_NONE",
-            False,
-            "PHRASE_NONE",
-        ]
-    )
-
-    # 8. DECISIONS (2 stacked tables)
-    ws_dec = wb.create_sheet("DECISIONS")
-    ws_dec.append(["N", "DECISION_ID", "OPTIONS"])
-    ws_dec.append([0, "DECISION_NONE", "DECISION_OPTION_NONE"])
-    ws_dec.append([1, "DECISION_SLEEP", "DECISION_OPTION_STAY"])
-    ws_dec.append([2, "DECISION_ID_LAST", "DECISION_OPTION_LAST"])
-    ws_dec.append([])
-    ws_dec.append(["N", "DECISION_OPTION_ID", "Phrase", "ActionsTriggered"])
-    ws_dec.append([0, "DECISION_OPTION_NONE", "PHRASE_NONE", "ACTION_NONE"])
-    ws_dec.append([1, "DECISION_OPTION_STAY", "PHRASE_STAY", "ACTION_NONE"])
-    ws_dec.append([2, "DECISION_OPTION_LAST", "PHRASE_NONE", "ACTION_NONE"])
-
-    # 9. NAMES
-    ws_names = wb.create_sheet("NAMES")
-    ws_names.append(["N", "NAME_ID", "Name_English", "Name_Spanish"])
-    ws_names.append([0, "NAME_NONE", "", ""])
-    ws_names.append([1, "NAME_CHAR_MAIN", "Protagonist", "Protagonista"])
-    ws_names.append([2, "NAME_BOX", "Sample box", "Caja de muestra"])
-    ws_names.append([3, "NAME_NPC_GUIDE", "Guide", "Guía"])
-    ws_names.append([4, "NAME_MEMENTO_BOX", "Box mystery", "Misterio de la caja"])
-    ws_names.append([5, "NAME_LAST", "Last", "Último"])
-
-    # 10. PHRASES (with '%' comma escape)
-    ws_phr = wb.create_sheet("PHRASES")
-    ws_phr.append(
-        [
-            "N",
-            "PHRASE_ID",
-            "TalkerIndex",
-            "Sound",
-            "AnimationTriggerTalker1",
-            "AnimationTriggerTalker2",
-            "AnimationTriggerTalker3",
-            "Text_English",
-            "Text_Spanish",
-        ]
-    )
-    ws_phr.append(
-        [
-            0,
-            "PHRASE_NONE",
-            0,
-            "SOUND_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "",
-            "",
-        ]
-    )
-    ws_phr.append(
-        [
-            1,
-            "PHRASE_HELLO_1",
-            0,
-            "SOUND_HELLO",
-            "ANIMATION_TRIGGER_TALK_ONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "Hello% friend!",
-            "¡Hola% amigo!",
-        ]
-    )
-    ws_phr.append(
-        [
-            2,
-            "PHRASE_HELLO_2",
-            1,
-            "SOUND_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_TALK_ONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "Welcome!",
-            "¡Bienvenido!",
-        ]
-    )
-    ws_phr.append(
-        [
-            3,
-            "PHRASE_STAY",
-            0,
-            "SOUND_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "Stay awake",
-            "Seguir despierto",
-        ]
-    )
-    ws_phr.append(
-        [
-            4,
-            "PHRASE_MEMENTO_1",
-            0,
-            "SOUND_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "Found a box% locked.",
-            "Encontré una caja% cerrada.",
-        ]
-    )
-    ws_phr.append(
-        [
-            5,
-            "PHRASE_MEMENTO_2",
-            0,
-            "SOUND_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "Opened the box.",
-            "Abrí la caja.",
-        ]
-    )
-    ws_phr.append(
-        [
-            6,
-            "PHRASE_DIALOG_LAST",
-            0,
-            "SOUND_NONE",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "ANIMATION_TRIGGER_ZERO",
-            "Last one",
-            "Última",
-        ]
-    )
-
-    # 11. ROOMS (N starts at -1)
-    ws_rooms = wb.create_sheet("ROOMS")
-    ws_rooms.append(
-        [
-            "N",
-            "ROOM_ID",
-            "BackgroundSprite",
-            "BackgroundMusic",
-            "NeededBackgrounds_Sprites",
-            "NeededItems",
-            "NeededPrefabs",
-            "NeededSounds",
-            "BackgroundActionConditions (6s)",
-            "OnEntryConditions",
-            "OnExitConditions",
-        ]
-    )
-    ws_rooms.append(
-        [
-            -1,
-            "ROOM_NONE",
-            "SPRITE_NONE",
-            "SOUND_NONE",
-            "SPRITE_NONE",
-            "ITEM_NONE",
-            "PREFAB_NONE",
-            "SOUND_NONE",
-            "UNCHAIN_NONE",
-            "UNCHAIN_NONE",
-            "UNCHAIN_NONE",
-        ]
-    )
-    ws_rooms.append(
-        [
-            0,
-            "ROOM_SAMPLE",
-            "SPRITE_BG_SAMPLE",
-            "MUSIC_SAMPLE",
-            "SPRITE_BG_SAMPLE",
-            "ITEM_PLAYER_MAIN, ITEM_BOX, ITEM_NPC_GUIDE",
-            "PREFAB_NONE",
-            "MUSIC_SAMPLE",
-            "UNCHAIN_NONE",
-            "UNCHAIN_ENTRY_BOX",
-            "UNCHAIN_NONE",
-        ]
-    )
-    ws_rooms.append(
-        [
-            1,
-            "ROOM_LAST",
-            "SPRITE_NONE",
-            "SOUND_NONE",
-            "SPRITE_LAST",
-            "ITEM_LAST",
-            "PREFAB_NONE",
-            "SOUND_NONE",
-            "UNCHAIN_NONE",
-            "UNCHAIN_NONE",
-            "UNCHAIN_NONE",
-        ]
-    )
-
-    # 12. TYPES (8 stacked tables + side table in D:E)
-    ws_types = wb.create_sheet("TYPES")
-    ws_types.append(["N", "CHARACTER_TYPE_ID", None, "N", "Value"])
-    ws_types.append([0, "CHARACTER_NONE", None, 0, "TRUE"])
-    ws_types.append([1, "CHARACTER_MAIN", None, 1, "FALSE"])
-    ws_types.append([2, "CHARACTER_NPC", None, 2, "NONE"])
-    ws_types.append([])
-    ws_types.append(["N", "ANIMATION_ID"])
-    ws_types.append([0, "ITEM_USE_ANIMATION_NONE"])
-    ws_types.append([1, "ITEM_USE_ANIMATION_NORMAL"])
-    ws_types.append([])
-    ws_types.append(["N", "INTERACTION_ID"])
-    ws_types.append([0, "INTERACTION_NONE"])
-    ws_types.append([1, "INTERACTION_TAKE"])
-    ws_types.append([2, "INTERACTION_TALK"])
-    ws_types.append([])
-    ws_types.append(["N", "ACTION_TYPE_ID"])
-    ws_types.append([0, "ACTION_TYPE_NONE"])
-    ws_types.append([1, "ACTION_TYPE_SET_SPRITE"])
-    ws_types.append([2, "ACTION_TYPE_EVENT"])
-    ws_types.append([3, "ACTION_TYPE_START_DIALOGUE"])
-    ws_types.append([])
-    ws_types.append(["N", "ANIMATION_TRIGGER_ID", "Comment"])
-    ws_types.append([0, "ANIMATION_TRIGGER_ZERO", "No trigger"])
-    ws_types.append([1, "ANIMATION_TRIGGER_TALK_ONE", "Talk cycle"])
-    ws_types.append([])
-    ws_types.append(["N", "ITEM_FAMILY_TYPE_ID"])
-    ws_types.append([0, "ITEM_FAMILY_TYPE_NONE"])
-    ws_types.append([1, "ITEM_FAMILY_TYPE_PLAYER"])
-    ws_types.append([2, "ITEM_FAMILY_TYPE_NPC"])
-    ws_types.append([3, "ITEM_FAMILY_TYPE_OBJECT"])
-    ws_types.append([])
-    ws_types.append(["N", "MOMENT_TYPE_ID"])
-    ws_types.append([0, "MOMENT_MORNING"])
-    ws_types.append([1, "MOMENT_NIGHT"])
-    ws_types.append([2, "MOMENT_ANY"])
-    ws_types.append([])
-    ws_types.append(["N", "CUSTOM_FUNCTION_ID"])
-    ws_types.append([0, "CUSTOM_FUNCTION_NONE"])
-    ws_types.append([1, "CUSTOM_FUNCTION_LAST"])
-
-    # 13. EVENTS (includes Err:509 regression in MementoParent.Children and Table_EventsCombi)
-    ws_ev = wb.create_sheet("EVENTS")
-    ws_ev.append(["N", "EVENT_ID"])
-    ws_ev.append([0, "EVENT_NONE"])
-    ws_ev.append([1, "EVENT_BOX_OPENED"])
-    ws_ev.append([2, "EVENT_LAST"])
-    ws_ev.append([])
-    ws_ev.append(["N", "MEMENTO_PARENT_ID", "Name", "Sprite", "AssocItem", "AssocChar", "Children"])
-    ws_ev.append(
-        [
-            0,
-            "MEMENTO_PARENT_NONE",
-            "NAME_NONE",
-            "SPRITE_NONE",
-            "ITEM_NONE",
-            "CHARACTER_NONE",
-            "Err:509",
-        ]
-    )
-    ws_ev.append(
-        [
-            1,
-            "MEMENTO_PARENT_BOX",
-            "NAME_MEMENTO_BOX",
-            "SPRITE_BOX_CLOSED",
-            "ITEM_BOX",
-            "CHARACTER_MAIN",
-            "Err:509",
-        ]
-    )
-    ws_ev.append(
-        [
-            2,
-            "MEMENTO_PARENT_LAST",
-            "NAME_LAST",
-            "SPRITE_NONE",
-            "ITEM_NONE",
-            "CHARACTER_MAIN",
-            "Err:509",
-        ]
-    )
-    ws_ev.append([])
-    ws_ev.append(["N", "MEMENTO_ID", "Parent", "Phrase", "Final"])
-    ws_ev.append([0, "MEMENTO_NONE", "MEMENTO_PARENT_NONE", "PHRASE_NONE", False])
-    ws_ev.append([1, "MEMENTO_BOX_1", "MEMENTO_PARENT_BOX", "PHRASE_MEMENTO_1", False])
-    ws_ev.append([2, "MEMENTO_BOX_2", "MEMENTO_PARENT_BOX", "PHRASE_MEMENTO_2", True])
-    ws_ev.append([3, "MEMENTO_LAST", "MEMENTO_PARENT_LAST", "PHRASE_NONE", False])
-    ws_ev.append([])
-    ws_ev.append(["N", "EVENT_COMBI_ID"])
-    ws_ev.append([0, "Err:509"])
-    ws_ev.append([1, "Err:509"])
-
-    # 14. PREFABS
-    ws_pref = wb.create_sheet("PREFABS")
-    ws_pref.append(["N", "DETAIL_ID", "PREFAB_ADDRESSABLE"])
-    ws_pref.append([0, "PREFAB_NONE", "PrefabEnum.PREFAB_NONE"])
-    ws_pref.append([1, "PREFAB_MAINCHAR", "PrefabEnum.PREFAB_MAINCHARACTER"])
-    ws_pref.append([2, "DETAIL_LAST", "PrefabEnum.PREFAB_NONE"])
-
-    # 15. ANIMATIONS (2 stacked tables)
-    ws_anim = wb.create_sheet("ANIMATIONS")
-    ws_anim.append(["N", "ANIMATION_ID", "CAUSES_GAME_ANIM_MODE"])
-    ws_anim.append([0, "ANIMATION_NONE", False])
-    ws_anim.append([1, "ANIMATION_OPEN_BOX", True])
-    ws_anim.append([2, "ANIMATION_LAST", False])
-    ws_anim.append([])
-    ws_anim.append(["N", "CARD_GAME_ID", "Useless_"])
-    ws_anim.append([0, "CARD_GAME_NONE", False])
-    ws_anim.append([1, "CARD_GAME_TEST", False])
-
-    # 16. _TODO (ignored auxiliary sheet)
-    ws_todo = wb.create_sheet("_TODO")
-    ws_todo.append(["TASK", "PRIO", "DONE", "ONGOING"])
-    ws_todo.append(["Sample task", 1, False, True])
-
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(target_path)
-    return target_path
+def build_minimal_valid_csv_dir(target_dir: Path) -> Path:
+    """Export the minimal valid synthetic GameDatabase into `target_dir` as 30 UPPERCASE CSVs."""
+    db = build_minimal_valid_database()
+    export_database_to_csv_dir(db, target_dir, recalculate=True)
+    return target_dir
 
 
 @pytest.fixture
-def sample_workbook_path(tmp_path: Path) -> Path:
-    """Return a path to a freshly created minimal valid .xlsx workbook in tmp_path."""
-    return build_minimal_valid_workbook(tmp_path / "minimal_valid.xlsx")
+def sample_csv_dir(tmp_path: Path) -> Path:
+    """Return a path to a freshly created minimal valid CSV dataset directory in tmp_path."""
+    return build_minimal_valid_csv_dir(tmp_path / "minimal_valid_csv")

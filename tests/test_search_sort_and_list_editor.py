@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QStyleOptionViewItem, QWidg
 
 from fifth_room_tooling.config import DEFAULT_SAMPLES_DIR
 from fifth_room_tooling.domain.models import Event, Room
-from fifth_room_tooling.services.database_service import insert_row, load_from_excel
+from fifth_room_tooling.services.database_service import insert_row, load_from_csv_dir
 from fifth_room_tooling.services.reference_service import (
     filter_catalog_options,
     get_list_column_options,
@@ -48,9 +48,9 @@ def _wait_until(app: QApplication, predicate: Callable[[], bool], timeout_s: flo
 
 def test_partial_substring_search_across_typed_catalogs(
     qt_app: QApplication,
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
 
     # Pure helper: partial substring and multi-token search (not prefix-only)
     action_ids = [a.action_id for a in db.actions]
@@ -91,7 +91,7 @@ def test_partial_substring_search_across_typed_catalogs(
 def test_column_n_sorts_numerically_not_lexicographically(qt_app: QApplication) -> None:
     window = MainWindow()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
 
@@ -149,9 +149,9 @@ def test_column_n_sorts_numerically_not_lexicographically(qt_app: QApplication) 
 
 def test_list_editor_dialog_search_add_remove_reorder_and_swap(
     qt_app: QApplication,
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
     action_options = get_list_column_options(db, "UNCHAIN_CONDITIONS", "TriggeredActions")
     assert action_options is not None
 
@@ -220,7 +220,7 @@ def test_dialogs_dialog_options_and_unchainers_expose_list_editor_with_undo(
 ) -> None:
     window = MainWindow()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
 

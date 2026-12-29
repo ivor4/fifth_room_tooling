@@ -13,11 +13,14 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [project.optional-dependencies]
-excel = [
-    "openpyxl>=3.1",
+mcp = [
+    "mcp>=2.0",
+    "uvicorn>=0.30",
 ]
 ui = [
     "PySide6>=6.7",
+    "mcp>=2.0",
+    "uvicorn>=0.30",
 ]
 dev = [
     "mypy>=1.11",
@@ -53,6 +56,6 @@ mypy_path = "src"
 packages = ["fifth_room_tooling"]
 
 [[tool.mypy.overrides]]
-module = ["openpyxl", "openpyxl.*", "PySide6", "PySide6.*"]
+module = ["PySide6", "PySide6.*", "uvicorn", "uvicorn.*"]
 ignore_missing_imports = true
 

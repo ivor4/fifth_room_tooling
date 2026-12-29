@@ -119,6 +119,45 @@ class DeleteRowsCommand(QUndoCommand):
         self._on_after_change(self._table_key, restored_positions)
 
 
+class UpdateRowSnapshotCommand(QUndoCommand):
+    """Undoable atomic replacement of a single row (e.g. multi-field update via MCP)."""
+
+    def __init__(
+        self,
+        db: GameDatabase,
+        table_key: str,
+        table_attr: str,
+        position: int,
+        before_row: Any,
+        after_row: Any,
+        on_after_change: Callable[[str, list[int]], None],
+        *,
+        description: str | None = None,
+    ) -> None:
+        super().__init__(description or f"Modificar fila {position} en {table_key}")
+        self._db = db
+        self._table_key = table_key
+        self._table_attr = table_attr
+        self._position = position
+        self._before_row = deepcopy(before_row)
+        self._after_row = deepcopy(after_row)
+        self._on_after_change = on_after_change
+
+    def redo(self) -> None:
+        rows: list[Any] = getattr(self._db, self._table_attr)
+        if 0 <= self._position < len(rows):
+            rows[self._position] = deepcopy(self._after_row)
+        self._db.recalculate_derived_values()
+        self._on_after_change(self._table_key, [self._position])
+
+    def undo(self) -> None:
+        rows: list[Any] = getattr(self._db, self._table_attr)
+        if 0 <= self._position < len(rows):
+            rows[self._position] = deepcopy(self._before_row)
+        self._db.recalculate_derived_values()
+        self._on_after_change(self._table_key, [self._position])
+
+
 class CreateAssociatedSoundCommand(QUndoCommand):
     """Undoable creation of a Sound row linked to an existing Phrase."""
 

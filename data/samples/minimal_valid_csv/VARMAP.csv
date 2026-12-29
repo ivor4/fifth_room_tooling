@@ -1,0 +1,8 @@
+N,ENUM_ID,TYPE,SAFE,ARRAY,DEFVALUE,SAVE,Separator,GameMaster,InputMaster,LevelMaster,GraphicsMaster,SoundMaster,GameMenu,DialogMaster,PlayerMaster,ItemMaster,CardMaster,GameEventMaster
+0,GAME_OPTIONS,GameOptionsStruct,0,0,GameOptionsStruct_Default,Y,,-,R,R,R,-,W,-,-,-,-,-
+1,EVENTS_OCCURRED,MultiBitFieldStruct,2,16,default,Y,,-,-,-,-,-,-,-,-,-,-,W
+2,UNLOCKED_MEMENTO,MultiBitFieldStruct,2,16,default,Y,,-,-,-,-,-,-,-,-,-,-,W
+3,UNWATCHED_PARENT_MEMENTO,MultiBitFieldStruct,0,16,default,Y,,-,-,R,-,-,-,-,-,-,-,W
+4,PICKABLE_ITEM_OWNER,CharacterType,2,512,CharacterType.CHARACTER_NONE,Y,,-,-,R,-,-,R E,-,-,W,-,-
+5,PLAYER_ACTUAL_WAYPOINT,WaypointIdTupleStruct,2,2,WaypointIdTuple_Default,Y,,-,-,W,-,-,-,-,R,-,-,-
+6,LAST_VARMAP_VAL,bool,0,0,false,N,,W,-,-,-,-,-,-,-,-,-,-

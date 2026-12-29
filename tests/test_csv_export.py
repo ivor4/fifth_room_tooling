@@ -9,7 +9,7 @@ from fifth_room_tooling.services.database_service import (
     export_all_to_csv_dir,
     export_to_csv_dir,
     insert_row,
-    load_from_excel,
+    load_from_csv_dir,
 )
 
 
@@ -19,10 +19,10 @@ def _read_csv_rows(path: Path) -> list[list[str]]:
 
 
 def test_export_creates_all_uppercase_csv_files_with_expected_conventions(
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
     tmp_path: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
     out_dir = tmp_path / "csv_out"
 
     written = export_to_csv_dir(db, out_dir)
@@ -70,10 +70,10 @@ def test_export_creates_all_uppercase_csv_files_with_expected_conventions(
 
 
 def test_modify_and_export_updates_derived_csv_tables(
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
     tmp_path: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
 
     # Add a new event and a new phrase before *_LAST sentinels
     assert insert_row(db, "events", Event(index=0, event_id="EVENT_SECRET_FOUND")).is_valid
@@ -108,10 +108,10 @@ def test_modify_and_export_updates_derived_csv_tables(
 
 
 def test_batch_export_summary_and_progress_callback(
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
     tmp_path: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
     out_dir = tmp_path / "batch_report"
     progress_events: list[tuple[int, int, str]] = []
 

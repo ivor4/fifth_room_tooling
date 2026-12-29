@@ -23,7 +23,6 @@ from fifth_room_tooling.io.errors import (
 from fifth_room_tooling.services.database_service import (
     export_to_csv_dir,
     load_from_csv_dir,
-    load_from_excel,
 )
 from fifth_room_tooling.ui.app import create_application
 from fifth_room_tooling.ui.main_window import MainWindow
@@ -1086,13 +1085,13 @@ def test_main_window_imports_csv_directory_and_reports_errors(
         window.close()
 
 
-def test_excel_to_csv_to_import_to_csv_matches_identically(tmp_path: Path) -> None:
-    """Verify exporting the sample .xlsx to CSV, re-importing it, and re-exporting is lossless."""
-    xlsx_db = load_from_excel(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx").database
+def test_sample_csv_import_and_reexport_matches_identically(tmp_path: Path) -> None:
+    """Verify loading the sample CSV dir, exporting, re-importing, and re-exporting is lossless."""
+    first_db = load_from_csv_dir(DEFAULT_SAMPLES_DIR / "minimal_valid_csv").database
     first_export = tmp_path / "export_1"
     second_export = tmp_path / "export_2"
 
-    export_to_csv_dir(xlsx_db, first_export)
+    export_to_csv_dir(first_db, first_export)
     reloaded = load_from_csv_dir(first_export)
     assert reloaded.is_valid
     assert not reloaded.parse_issues

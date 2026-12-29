@@ -7,7 +7,7 @@ from fifth_room_tooling.domain.types import EventRef, NullableBool, ValidationSe
 from fifth_room_tooling.services.database_service import (
     delete_row,
     insert_row,
-    load_from_excel,
+    load_from_csv_dir,
     update_row,
     validate_database,
 )
@@ -29,8 +29,8 @@ def test_nullable_bool_parsing() -> None:
     assert NullableBool.parse(" none ") is NullableBool.NONE
 
 
-def test_derived_memento_children_and_event_combis(sample_workbook_path: Path) -> None:
-    result = load_from_excel(sample_workbook_path)
+def test_derived_memento_children_and_event_combis(sample_csv_dir: Path) -> None:
+    result = load_from_csv_dir(sample_csv_dir)
     db = result.database
     assert result.is_valid
 
@@ -50,8 +50,8 @@ def test_derived_memento_children_and_event_combis(sample_workbook_path: Path) -
     ]
 
 
-def test_validation_detects_broken_references_and_duplicates(sample_workbook_path: Path) -> None:
-    db = load_from_excel(sample_workbook_path).database
+def test_validation_detects_broken_references_and_duplicates(sample_csv_dir: Path) -> None:
+    db = load_from_csv_dir(sample_csv_dir).database
 
     # Duplicate event ID
     db.events.append(Event(index=3, event_id="EVENT_BOX_OPENED"))
@@ -68,8 +68,8 @@ def test_validation_detects_broken_references_and_duplicates(sample_workbook_pat
     assert "NEGATIVE_DELAY_MS" in error_codes
 
 
-def test_validation_warns_on_talker_index_and_unescaped_comma(sample_workbook_path: Path) -> None:
-    db = load_from_excel(sample_workbook_path).database
+def test_validation_warns_on_talker_index_and_unescaped_comma(sample_csv_dir: Path) -> None:
+    db = load_from_csv_dir(sample_csv_dir).database
 
     # Dialog DIALOG_GUIDE has 2 talkers (indices 0, 1); set TalkerIndex=2
     db.phrases[1].talker_index = 2
@@ -85,9 +85,9 @@ def test_validation_warns_on_talker_index_and_unescaped_comma(sample_workbook_pa
 
 
 def test_service_insert_update_delete_reindexes_and_preserves_sentinels(
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
 
     new_item = Item(
         index=999,

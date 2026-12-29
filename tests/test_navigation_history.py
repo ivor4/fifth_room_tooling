@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from fifth_room_tooling.config import DEFAULT_SAMPLES_DIR
 from fifth_room_tooling.domain.models import Sprite
-from fifth_room_tooling.services.database_service import insert_row, load_from_excel
+from fifth_room_tooling.services.database_service import insert_row, load_from_csv_dir
 from fifth_room_tooling.services.navigation_service import (
     NavigationHistory,
     NavigationLocation,
@@ -74,8 +74,8 @@ def test_navigation_history_deduplication_and_forward_truncation() -> None:
     assert history.go_forward() == loc_sounds
 
 
-def test_navigation_location_resolves_by_row_id_after_shifts(sample_workbook_path: Path) -> None:
-    db = load_from_excel(sample_workbook_path).database
+def test_navigation_location_resolves_by_row_id_after_shifts(sample_csv_dir: Path) -> None:
+    db = load_from_csv_dir(sample_csv_dir).database
     loc = NavigationLocation("SPRITES", "SPRITE_GUIDE", 5)
     assert resolve_location_row(db, loc) == 5
 
@@ -89,12 +89,12 @@ def test_navigation_location_resolves_by_row_id_after_shifts(sample_workbook_pat
 
 def test_mainwindow_goto_sprite_blank_back_forward_and_project_reset(
     qt_app: QApplication,
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
 ) -> None:
     window = MainWindow()
     try:
-        sample_file = DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx"
-        window.open_excel_file(sample_file)
+        sample_dir = DEFAULT_SAMPLES_DIR / "minimal_valid_csv"
+        window.open_csv_directory(sample_dir)
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
 
@@ -140,8 +140,8 @@ def test_mainwindow_goto_sprite_blank_back_forward_and_project_reset(
         assert len(selected_fwd) == 1
         assert window.database.sprites[selected_fwd[0]].sprite_id == "SPRITE_BLANK"
 
-        # Switching to a different workbook resets history cleanly
-        window.open_excel_file(sample_workbook_path)
+        # Switching to a different CSV folder resets history cleanly
+        window.open_csv_directory(sample_csv_dir)
         _wait_until(qt_app, lambda: not window._active_workers)
         assert not window.navigation_history.can_go_back
         assert not window.navigation_history.can_go_forward

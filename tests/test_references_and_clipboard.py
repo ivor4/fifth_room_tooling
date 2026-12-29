@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from fifth_room_tooling.config import DEFAULT_SAMPLES_DIR
 from fifth_room_tooling.domain.models import Sprite
-from fifth_room_tooling.services.database_service import insert_row, load_from_excel
+from fifth_room_tooling.services.database_service import insert_row, load_from_csv_dir
 from fifth_room_tooling.services.reference_service import resolve_cell_references
 from fifth_room_tooling.services.row_clipboard_service import (
     ColumnBinding,
@@ -42,9 +42,9 @@ def _wait_until(app: QApplication, predicate: Callable[[], bool], timeout_s: flo
 
 
 def test_resolve_cell_references_single_list_negated_and_missing(
-    sample_workbook_path: Path,
+    sample_csv_dir: Path,
 ) -> None:
-    db = load_from_excel(sample_workbook_path).database
+    db = load_from_csv_dir(sample_csv_dir).database
     insert_row(db, "sprites", Sprite(index=0, sprite_id="SPRITE_BLANK", path="", atlas=""))
 
     # Single FK reference (e.g. SPRITE_BLANK)
@@ -88,8 +88,8 @@ def test_resolve_cell_references_single_list_negated_and_missing(
     assert all(t.exists for t in children_targets)
 
 
-def test_row_clipboard_service_roundtrip_and_validation(sample_workbook_path: Path) -> None:
-    db = load_from_excel(sample_workbook_path).database
+def test_row_clipboard_service_roundtrip_and_validation(sample_csv_dir: Path) -> None:
+    db = load_from_csv_dir(sample_csv_dir).database
     spec = TABLE_SPECS_BY_KEY["ITEMS"]
     assert spec.default_row_factory is not None
     bindings = [
@@ -142,7 +142,7 @@ def test_row_clipboard_service_roundtrip_and_validation(sample_workbook_path: Pa
 def test_mainwindow_copy_paste_undo_and_goto_context_menu(qt_app: QApplication) -> None:
     window = MainWindow()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
 

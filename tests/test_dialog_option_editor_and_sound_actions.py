@@ -17,7 +17,7 @@ from fifth_room_tooling.services.action_quick_create_service import (
     ACTION_TYPE_SOUND,
     build_sound_action,
 )
-from fifth_room_tooling.services.database_service import insert_row, load_from_excel
+from fifth_room_tooling.services.database_service import insert_row, load_from_csv_dir
 from fifth_room_tooling.services.dialog_option_service import (
     DialogOptionEditPayload,
     apply_dialog_option_edit,
@@ -54,8 +54,8 @@ def _wait_until(app: QApplication, predicate: Callable[[], bool], timeout_s: flo
     assert predicate(), "Timed out waiting for Qt condition."
 
 
-def test_dialog_option_and_sound_service_helpers(sample_workbook_path: Path) -> None:
-    db = load_from_excel(sample_workbook_path).database
+def test_dialog_option_and_sound_service_helpers(sample_csv_dir: Path) -> None:
+    db = load_from_csv_dir(sample_csv_dir).database
 
     # 1. Derive associated sound IDs (PHRASE_X_1 -> SOUND_X_1)
     assert derive_associated_sound_id("PHRASE_X_1") == "SOUND_X_1"
@@ -108,8 +108,8 @@ def test_dialog_option_and_sound_service_helpers(sample_workbook_path: Path) -> 
     assert act2.target_sound == "SOUND_HELLO"
 
 
-def test_apply_and_revert_dialog_option_edit_roundtrip(sample_workbook_path: Path) -> None:
-    db = load_from_excel(sample_workbook_path).database
+def test_apply_and_revert_dialog_option_edit_roundtrip(sample_csv_dir: Path) -> None:
+    db = load_from_csv_dir(sample_csv_dir).database
     opt_idx = next(
         i for i, o in enumerate(db.dialog_options) if o.option_id == "DIALOG_OPTION_GUIDE_HELLO"
     )
@@ -150,7 +150,7 @@ def test_apply_and_revert_dialog_option_edit_roundtrip(sample_workbook_path: Pat
 def test_phrases_context_menu_sound_action_and_associated_sound(qt_app: QApplication) -> None:
     window = MainWindow()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
 
@@ -250,7 +250,7 @@ def test_dialog_option_editor_dialog_colors_duplicate_sound_and_undo(
 ) -> None:
     window = MainWindow()
     try:
-        window.open_excel_file(DEFAULT_SAMPLES_DIR / "minimal_valid.xlsx")
+        window.open_csv_directory(DEFAULT_SAMPLES_DIR / "minimal_valid_csv")
         _wait_until(qt_app, lambda: window.database is not None and not window._active_workers)
         assert window.database is not None
 

@@ -1,7 +1,6 @@
 # Sample Data Fixtures
 
-Este directorio contiene libros `.xlsx` de muestra, sintéticos o anonimizados, utilizados por las pruebas automatizadas en `tests/`.
+Este directorio contiene conjuntos de tablas `.csv` de muestra, sintéticos y anonimizados, utilizados por las pruebas automatizadas en `tests/` y para pruebas manuales de la aplicación.
 
 - No incluyas archivos sensibles ni dependas de rutas absolutas externas.
-- A partir de la Fase 2, aquí residirán las fixtures mínimas válidas e inválidas para verificar lectura, validación, modificación y exportación a `.csv`.
-
+- `minimal_valid_csv/` contiene un conjunto mínimo válido de los 30 archivos `.csv` de Fifth Room.
