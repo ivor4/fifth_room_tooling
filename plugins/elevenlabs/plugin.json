@@ -1,0 +1,16 @@
+{
+  "name": "elevenlabs",
+  "displayName": "ElevenLabs",
+  "version": "1.0.0",
+  "description": "Conecta Google Antigravity con el servidor MCP oficial alojado de ElevenLabs (OAuth) para generar voz (TTS), diseñar voces, crear efectos de sonido, música, flujos creativos y gestionar agentes conversacionales ElevenAgents.",
+  "author": {
+    "name": "Custom Plugin"
+  },
+  "homepage": "https://elevenlabs.io/app/developers/mcp",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Lista mis voces disponibles en ElevenLabs y genera una locución de prueba en español.",
+    "Crea un efecto de sonido ambiental y guárdalo en un flujo de ElevenCreative.",
+    "Audita la configuración, prompt y conversaciones recientes de mi agente en ElevenAgents."
+  ]
+}

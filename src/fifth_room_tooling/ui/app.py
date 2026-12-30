@@ -24,6 +24,7 @@ def create_application(
         return existing
     args = list(argv) if argv is not None else list(sys.argv)
     app = QApplication(args)
+    app.setQuitOnLastWindowClosed(True)
     apply_theme(app, theme)
     return app
 
@@ -73,6 +74,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         config = replace(config, mcp_enabled=False)
 
     window = MainWindow(config=config, auto_start_mcp=config.mcp_enabled)
+    app.aboutToQuit.connect(window.stop_mcp_server)
     window.show()
 
     raw_dir = parsed.csv_dir_opt or parsed.csv_dir_pos
@@ -81,4 +83,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if candidate.is_dir():
             window.open_csv_directory(candidate)
 
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        window.stop_mcp_server()

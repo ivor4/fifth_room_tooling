@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "fifth-room-tooling": {
+      "url": "http://127.0.0.1:17577/mcp"
+    }
+  }
+}

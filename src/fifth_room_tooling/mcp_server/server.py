@@ -1,13 +1,15 @@
 """MCPServer definition exposing 15 richly documented tools for Fifth Room Tooling."""
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Annotated, Any, Literal, TypeVar
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import Icon, ToolAnnotations
 from pydantic import Field
 
+from fifth_room_tooling.config import DEFAULT_MCP_WEBSITE_URL
 from fifth_room_tooling.io.errors import CodeGenError, CsvExportError
 from fifth_room_tooling.mcp_server.backend import McpBackend, McpBackendError
 from fifth_room_tooling.services.table_crud_service import TableCrudError
@@ -21,6 +23,7 @@ def _run_tool(fn: Callable[[], _T]) -> _T:
         return fn()
     except (TableCrudError, McpBackendError, CodeGenError, CsvExportError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
+
 
 TableKeyLiteral = Literal[
     "ITEMS",
@@ -122,8 +125,25 @@ def create_mcp_server(
     backend: McpBackend,
     *,
     server_url: str | None = None,
+    website_url: str = DEFAULT_MCP_WEBSITE_URL,
 ) -> MCPServer:
     """Create and configure the Fifth Room Tooling MCPServer bound to `backend`."""
+    normalized_website = website_url.rstrip("/")
+    icons = [
+        Icon(
+            src=f"{normalized_website}/logo.png",
+            mime_type="image/png",
+            sizes=["128x128"],
+        )
+    ]
+
+    @asynccontextmanager
+    async def _lifespan(_server: MCPServer[Any]) -> AsyncIterator[dict[str, Any]]:
+        yield {
+            "server_url": server_url,
+            "website_url": website_url,
+        }
+
     mcp = MCPServer(
         name="fifth-room-tooling",
         title="Fifth Room Tooling",
@@ -132,7 +152,10 @@ def create_mcp_server(
             "query, add, modify, delete, validate, export, and autogenerate game data tables."
         ),
         instructions=SERVER_INSTRUCTIONS,
-        version="0.1.0",
+        website_url=website_url,
+        icons=icons,
+        version="1.0.0",
+        lifespan=_lifespan,
     )
 
     @mcp.tool(
@@ -155,6 +178,7 @@ def create_mcp_server(
         status = _run_tool(backend.get_status)
         if server_url is not None:
             status["mcp_url"] = server_url
+        status["website_url"] = website_url
         return status
 
     @mcp.tool(
@@ -209,9 +233,7 @@ def create_mcp_server(
             Field(description="Optional 0-based row index to highlight and scroll to."),
         ] = None,
     ) -> dict[str, Any]:
-        return _run_tool(
-            lambda: backend.select_table(table, row_id=row_id, row_index=row_index)
-        )
+        return _run_tool(lambda: backend.select_table(table, row_id=row_id, row_index=row_index))
 
     @mcp.tool(
         name="get_table_schema",

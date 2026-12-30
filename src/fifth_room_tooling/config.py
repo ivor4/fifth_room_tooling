@@ -9,6 +9,7 @@ DEFAULT_SAMPLES_DIR: Path = PROJECT_ROOT / "data" / "samples"
 DEFAULT_MCP_HOST: str = "127.0.0.1"
 DEFAULT_MCP_PORT: int = 17577
 DEFAULT_MCP_PATH: str = "/mcp"
+DEFAULT_MCP_WEBSITE_URL: str = "https://fifthroom.dev/tooling/mcp"
 MCP_PORT_ENV_VAR: str = "FIFTH_ROOM_MCP_PORT"
 
 

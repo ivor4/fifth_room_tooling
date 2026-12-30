@@ -32,7 +32,6 @@
     <Compile Include="src\fifth_room_tooling\io\csv_exporter.py" />
     <Compile Include="src\fifth_room_tooling\io\csv_reader.py" />
     <Compile Include="src\fifth_room_tooling\io\errors.py" />
-    <Compile Include="src\fifth_room_tooling\io\excel_reader.py" />
     <Compile Include="src\fifth_room_tooling\io\__init__.py" />
     <Compile Include="src\fifth_room_tooling\mcp_server\backend.py" />
     <Compile Include="src\fifth_room_tooling\mcp_server\runtime.py" />

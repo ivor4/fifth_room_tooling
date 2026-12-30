@@ -1,24 +1,26 @@
-# Fifth Room Tooling — Plugin de Google Antigravity
+# Plugin Fifth Room Tooling para Google Antigravity
 
-Este paquete contiene todo lo necesario para conectar **Google Antigravity** con la aplicación de escritorio **Fifth Room Tooling** mediante su servidor **MCP Streamable HTTP** embebido en `http://127.0.0.1:17577/mcp`.
+Plugin empaquetado para conectar **Google Antigravity** con el servidor MCP embebido (**Streamable HTTP con sesiones e `initialize`**) de la aplicación de escritorio **Fifth Room Tooling** (`http://127.0.0.1:17577/mcp`).
 
-## Contenido del plugin
+Portal web y documentación MCP: <https://fifthroom.dev/tooling/mcp>
+
+## Contenido del paquete
 
 ```text
-plugins/fifth-room-tooling/
-├── plugin.json                                # Manifiesto oficial del plugin
-├── mcp.json                                   # Configuración MCP (Streamable HTTP -> 127.0.0.1:17577/mcp)
-├── AGENTS.md                                  # Guía copiable para agentes externos
-├── README.md                                  # Esta guía de instalación y uso
+fifth-room-tooling/
+├── plugin.json                                     # Manifiesto del plugin (metadata, logo y referencia MCP)
+├── mcp_config.json                                 # Servidor MCP local (Streamable HTTP -> 127.0.0.1:17577/mcp)
+├── assets/
+│   └── logo.png                                    # Icono del plugin compatible con tema claro/oscuro
 ├── rules/
-│   └── fifth-room-data-integrity.md           # Reglas persistentes de integridad de datos
-└── skills/
-    ├── fifth-room-data-editor/
-    │   ├── SKILL.md                           # Flujo estándar CRUD, validación y autogeneración
-    │   └── references/
-    │       └── table-schemas.md               # Referencia de las 30 tablas y relaciones FK
-    └── fifth-room-narrative-builder/
-        └── SKILL.md                           # Recetas compuestas (ítems, diálogos, eventos y salas)
+│   └── AGENTS.md                                   # Reglas activas de integridad referencial y flujo CSV
+├── skills/
+│   ├── fifth-room-data-editor/                     # Flujo estándar CRUD, validación, exportación y C# ATG
+│   │   ├── SKILL.md
+│   │   └── references/table-schemas.md             # Referencia de las 30 tablas y relaciones FK
+│   └── fifth-room-narrative-builder/               # Recetas compuestas (ítems, diálogos, eventos y salas)
+│       └── SKILL.md
+└── README.md
 ```
 
 ## Requisitos previos
@@ -27,45 +29,48 @@ plugins/fifth-room-tooling/
    ```powershell
    fifth-room-tooling
    ```
-   El servidor MCP arranca automáticamente en `http://127.0.0.1:17577/mcp` (puedes verificarlo en la esquina inferior derecha de la barra de estado o en **Herramientas → Servidor MCP**).
+   El servidor MCP arranca automáticamente en `http://127.0.0.1:17577/mcp`, verifica su propio handshake `initialize` al inicio y se detiene automáticamente al cerrar la ventana. Puedes comprobar su estado en la esquina inferior derecha de la barra de estado o en **Herramientas → Servidor MCP**.
 2. Abre la carpeta de CSV del proyecto con **`Ctrl+O`** (*Abrir carpeta CSV...*). Al cargarla, la ruta queda en caché y *"Actualizar Autogenerados"* queda desbloqueado al instante.
-
-> **Cambiar el puerto por defecto (`17577`)**: puedes usar `--mcp-port <puerto>` o la variable de entorno `FIFTH_ROOM_MCP_PORT`. Si cambias el puerto, actualiza también `serverUrl` en `mcp.json`.
 
 ## Instalación en Google Antigravity
 
-### Opción 1 — Instalar como Plugin (Recomendado)
+1. Copia esta carpeta al directorio global de plugins de Google Antigravity:
+   - **Windows**: `%USERPROFILE%\.gemini\config\plugins\fifth-room-tooling\`
+   - **macOS / Linux**: `~/.gemini/config/plugins/fifth-room-tooling/`
+2. Abre o reinicia Google Antigravity y ve a **Customizations / Plugins** (o **Additional Options (...) > MCP Servers**).
+3. Asegúrate de que el plugin **Fifth Room Tooling** esté habilitado.
+4. Con la aplicación de escritorio abierta, Antigravity completará el handshake MCP (`initialize` → `notifications/initialized` con `Mcp-Session-Id`) contra `http://127.0.0.1:17577/mcp` y cargará automáticamente las 15 tools y las reglas de `rules/AGENTS.md`.
 
-```bash
-agy plugin validate --strict ./plugins/fifth-room-tooling
-agy plugin install ./plugins/fifth-room-tooling
-```
+## Configuración del endpoint (`mcp_config.json`)
 
-También puedes cargar la carpeta `plugins/fifth-room-tooling` directamente desde **Plugins Manager** en la interfaz de Antigravity.
-
-### Opción 2 — Copia manual a la configuración MCP
-
-Si prefieres configurar únicamente el servidor MCP en `~/.gemini/config/mcp_config.json`:
+Por defecto `mcp_config.json` apunta al puerto local `17577`:
 
 ```json
 {
   "mcpServers": {
     "fifth-room-tooling": {
-      "serverUrl": "http://127.0.0.1:17577/mcp"
+      "url": "http://127.0.0.1:17577/mcp"
     }
   }
 }
 ```
 
-Además, puedes copiar `AGENTS.md`, `rules/fifth-room-data-integrity.md` y las carpetas de `skills/` a tu proyecto o configuración global de Antigravity.
+> **Cambiar el puerto por defecto (`17577`)**: inicia la app con `--mcp-port <puerto>` o define la variable de entorno `FIFTH_ROOM_MCP_PORT`, y actualiza el campo `url` en `mcp_config.json`.
 
 ## Tools MCP disponibles (15)
 
 | Categoría | Tools |
-|---|---|
+| :--- | :--- |
 | Estado y navegación | `get_app_status`, `list_tables`, `select_table` |
 | Esquema y catálogos | `get_table_schema`, `get_column_allowed_values` |
 | Consulta | `list_rows`, `get_row`, `find_references`, `validate_database` |
 | Edición (con `Ctrl+Z` en UI) | `add_row`, `update_row`, `delete_rows`, `quick_create_action` |
 | Persistencia y C# ATG | `export_csvs`, `update_autogenerated_files` |
 
+## Ejemplos de uso
+
+- *"Comprueba el estado de Fifth Room Tooling y dime si hay errores de validación en las tablas."*
+- *"Selecciona la tabla ITEMS y muéstrame los ítems recogibles (`PICKABLE=TRUE`)."*
+- *"Crea un nuevo ítem completo con su NAME, SPRITE y acción de Spawn, valida la BD y exporta los CSV."*
+- *"Busca todas las referencias a `EVENT_BOX_OPENED` antes de modificar el evento."*
+- *"Valida la base de datos y actualiza los archivos C# autogenerados de Unity."*

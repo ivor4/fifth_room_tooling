@@ -1,17 +1,34 @@
 {
-  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "fifth-room-tooling",
   "displayName": "Fifth Room Tooling",
-  "version": "0.1.0",
-  "description": "Connect Google Antigravity to the live Fifth Room Tooling desktop editor over localhost MCP (port 17577) to inspect, edit, validate, export CSVs, and regenerate Unity C# game-data files.",
+  "version": "1.0.0",
+  "description": "Conecta Google Antigravity con el servidor MCP embebido de Fifth Room Tooling (Streamable HTTP en 127.0.0.1:17577/mcp) para inspeccionar, consultar, editar con Ctrl+Z en vivo, validar, exportar las 30 tablas CSV y regenerar los archivos C# ATG de Unity.",
   "author": {
-    "name": "Fifth Room Team"
+    "name": "Fifth Room Team",
+    "url": "https://fifthroom.dev"
   },
+  "homepage": "https://fifthroom.dev/tooling/mcp",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fifth-room-team/fifth-room-tooling"
+  },
+  "license": "MIT",
+  "keywords": [
+    "fifth-room",
+    "gamedev",
+    "unity",
+    "csv",
+    "narrative",
+    "dialogs",
+    "mcp",
+    "varmap",
+    "csharp-codegen"
+  ],
+  "logo": "assets/logo.png",
+  "mcpServers": "./mcp_config.json",
   "suggestedPrompts": [
-    "Comprueba el estado de Fifth Room Tooling y dime si hay errores de validación.",
-    "Selecciona la tabla ITEMS y muéstrame los ítems recogibles (PICKABLE=TRUE).",
-    "Crea un nuevo ítem completo con su NAME, SPRITE y acción de Spawn, valida la BD y exporta los CSV.",
-    "Busca todas las referencias a EVENT_BOX_OPENED en el proyecto."
+    "Comprueba el estado de Fifth Room Tooling y dime si hay errores de validación en las tablas.",
+    "Crea un nuevo ítem completo con su NAME, SPRITE y acción de Spawn, valida la BD y enfócalo en la UI.",
+    "Busca todas las referencias a EVENT_BOX_OPENED y revisa qué salas o acciones dependen de él."
   ]
 }
-

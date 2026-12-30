@@ -18,7 +18,7 @@ Aplicación de escritorio en Python (PySide6) con layout `src/` y empaquetado en
 - `src/fifth_room_tooling/services/`: casos de uso, esquemas declarativos de tablas (`table_schema_service.py`), CRUD tipado (`table_crud_service.py`) y cálculos que orquestan `io/` y `domain/`. **Prohibido** importar `PySide6`.
 - `src/fifth_room_tooling/mcp_server/`: servidor MCP (Streamable HTTP con `mcp` + `uvicorn`) y protocolo `McpBackend`. **Prohibido** importar `PySide6`.
 - `src/fifth_room_tooling/ui/`: componentes PySide6 (`MainWindow`, modelos Qt, diálogos, `QUndoStack`) y puente thread-safe `ui/mcp_bridge.py`. **Prohibido** ejecutar lecturas/escrituras pesadas en el hilo principal (GUI).
-- `plugins/fifth-room-tooling/`: plugin completo de Google Antigravity (`plugin.json`, `mcp.json`, `rules/`, `skills/`, `AGENTS.md`, `README.md`).
+- `plugins/fifth-room-tooling/`: plugin completo de Google Antigravity (`plugin.json`, `mcp_config.json`, `assets/logo.png`, `rules/AGENTS.md`, `skills/`, `README.md`).
 - `tests/`: pruebas unitarias y de integración con fixtures sintéticos CSV en `data/samples/minimal_valid_csv/` y `tests/conftest.py`.
 
 ## Convenciones de código

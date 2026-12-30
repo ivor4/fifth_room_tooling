@@ -301,6 +301,8 @@ class MainWindow(QMainWindow):
 
         if self._mcp_bridge is None:
             self._mcp_bridge = QtMainWindowMcpBridge(self)
+        else:
+            self._mcp_bridge.reset()
 
         server = EmbeddedMcpServer(
             self._mcp_bridge,
@@ -328,7 +330,9 @@ class MainWindow(QMainWindow):
         return url
 
     def stop_mcp_server(self) -> None:
-        """Stop the embedded MCP server cleanly."""
+        """Stop the embedded MCP server cleanly without deadlocking the Qt main thread."""
+        if self._mcp_bridge is not None:
+            self._mcp_bridge.begin_shutdown()
         if self._mcp_server is not None:
             self._mcp_server.stop()
             self._mcp_server = None
@@ -2108,7 +2112,12 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         self.stop_mcp_server()
         self._close_all_reference_tools()
+        self._thread_pool.clear()
         super().closeEvent(event)
+        if event.isAccepted():
+            app = QApplication.instance()
+            if isinstance(app, QApplication):
+                app.quit()
 
     def _on_table_context_menu(self, pos: QPoint) -> None:
         proxy_idx = self._table_view.indexAt(pos)

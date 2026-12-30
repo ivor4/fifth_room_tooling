@@ -1,5 +1,6 @@
 """Thread-safe PySide6 bridge connecting the background MCP HTTP server to MainWindow."""
 
+import threading
 from collections.abc import Callable
 from concurrent.futures import Future
 from copy import deepcopy
@@ -69,29 +70,67 @@ class QtMainWindowMcpBridge(QObject):
         super().__init__(window)
         self._window = window
         self._timeout_s = timeout_s
+        self._shutdown_lock = threading.Lock()
+        self._shutting_down: bool = False
+        self._pending_futures: set[Future[Any]] = set()
         self._dispatch_requested.connect(
             self._run_on_main_thread,
             Qt.ConnectionType.QueuedConnection,
         )
 
+    def begin_shutdown(self) -> None:
+        """Reject new calls and immediately unblock any in-flight MCP calls to the UI thread."""
+        with self._shutdown_lock:
+            self._shutting_down = True
+            pending = list(self._pending_futures)
+            self._pending_futures.clear()
+        for future in pending:
+            if not future.done():
+                future.set_exception(
+                    McpBackendError("Fifth Room Tooling MCP server is shutting down.")
+                )
+
+    def reset(self) -> None:
+        """Re-enable UI dispatch after stopping and restarting the embedded MCP server."""
+        with self._shutdown_lock:
+            self._shutting_down = False
+
     def _run_on_main_thread(self, payload: object) -> None:
         assert isinstance(payload, tuple) and len(payload) == 2
         fn, future = payload
-        if future.cancelled():
+        with self._shutdown_lock:
+            self._pending_futures.discard(future)
+            shutting_down = self._shutting_down
+        if future.done() or future.cancelled():
+            return
+        if shutting_down:
+            future.set_exception(McpBackendError("Fifth Room Tooling MCP server is shutting down."))
             return
         try:
             result = fn()
         except BaseException as exc:
-            future.set_exception(exc)
+            if not future.done():
+                future.set_exception(exc)
         else:
-            future.set_result(result)
+            if not future.done():
+                future.set_result(result)
 
     def _call_ui(self, fn: Callable[[], _T]) -> _T:
         if QThread.currentThread() is self.thread():
+            if self._shutting_down:
+                raise McpBackendError("Fifth Room Tooling MCP server is shutting down.")
             return fn()
         future: Future[_T] = Future()
+        with self._shutdown_lock:
+            if self._shutting_down:
+                raise McpBackendError("Fifth Room Tooling MCP server is shutting down.")
+            self._pending_futures.add(future)
         self._dispatch_requested.emit((fn, future))
-        return future.result(timeout=self._timeout_s)
+        try:
+            return future.result(timeout=self._timeout_s)
+        finally:
+            with self._shutdown_lock:
+                self._pending_futures.discard(future)
 
     def _require_db(self) -> GameDatabase:
         db = self._window.database
@@ -117,9 +156,7 @@ class QtMainWindowMcpBridge(QObject):
                     "warning_count": 0,
                 }
             report = validate_database(db)
-            parse_errors = sum(
-                1 for i in self._window._parse_issues if i.severity.value == "ERROR"
-            )
+            parse_errors = sum(1 for i in self._window._parse_issues if i.severity.value == "ERROR")
             parse_warnings = sum(
                 1 for i in self._window._parse_issues if i.severity.value == "WARNING"
             )
@@ -257,9 +294,7 @@ class QtMainWindowMcpBridge(QObject):
             db = self._require_db()
             spec = resolve_table_spec(table_key, require_editable=True)
             assert spec.table_attr is not None
-            new_row = build_row_from_values(
-                db, spec.key, values, validate_catalog=validate_catalog
-            )
+            new_row = build_row_from_values(db, spec.key, values, validate_catalog=validate_catalog)
             insert_pos = compute_insert_position(
                 db, spec.table_attr, position, before_last_sentinel=True
             )
@@ -358,14 +393,10 @@ class QtMainWindowMcpBridge(QObject):
             positions = resolve_delete_positions(
                 db, spec.key, row_ids=row_ids, row_indices=row_indices
             )
-            broken_refs_warning = check_deletion_safety(
-                db, spec.key, positions, force=force
-            )
+            broken_refs_warning = check_deletion_safety(db, spec.key, positions, force=force)
             cols = spec.columns_factory(db)
             rows = get_table_rows(db, spec)
-            deleted_snapshots = [
-                serialize_row(db, spec, cols, rows[pos], pos) for pos in positions
-            ]
+            deleted_snapshots = [serialize_row(db, spec, cols, rows[pos], pos) for pos in positions]
             cmd = DeleteRowsCommand(
                 db=db,
                 table_key=spec.key,
@@ -464,9 +495,7 @@ class QtMainWindowMcpBridge(QObject):
 
         db_snapshot, target_dir = self._call_ui(_prepare)
         # Perform disk I/O off the GUI thread (inside the MCP worker thread)
-        summary: CsvExportSummary = export_all_to_csv_dir(
-            db_snapshot, target_dir, recalculate=True
-        )
+        summary: CsvExportSummary = export_all_to_csv_dir(db_snapshot, target_dir, recalculate=True)
 
         def _commit_ui() -> None:
             self._window._last_export_summary = summary
@@ -520,9 +549,6 @@ class QtMainWindowMcpBridge(QObject):
             "files_updated_count": summary.files_updated_count,
             "modules_updated": list(summary.modules_updated),
             "csv_files_written": (
-                summary.csv_summary.files_written_count
-                if summary.csv_summary is not None
-                else 0
+                summary.csv_summary.files_written_count if summary.csv_summary is not None else 0
             ),
         }
-
